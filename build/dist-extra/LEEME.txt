@@ -1,0 +1,35 @@
+﻿SOPORTE LOL - Asistente y overlay para League of Legends
+==========================================================
+
+INSTALAR (recomendado)
+  1. Doble clic en "Instalar".
+  2. Si Windows muestra "Windows protegió su PC": clic en "Más información" y luego en "Ejecutar de todas formas".
+     (Sale porque la app no tiene firma comercial; no es un virus.)
+  3. Listo: queda un acceso directo en tu Escritorio y en el menú Inicio.
+  No pide permisos de administrador.
+
+USAR SIN INSTALAR
+  Doble clic en "SoporteLoL.exe". La primera vez tarda unos segundos.
+
+CREAR ACCESO DIRECTO
+  Doble clic en "Crear acceso directo" (lo pone en tu Escritorio).
+
+DESINSTALAR
+  Doble clic en "Desinstalar" (o Configuración > Aplicaciones > Soporte LoL).
+  Te pregunta si también quieres borrar tus datos (notas, historial y ajustes).
+
+ACTUALIZAR A UNA VERSIÓN NUEVA
+  Abre "Instalar" de la carpeta nueva. Reemplaza la versión anterior y conserva tus datos.
+
+ANTES DE JUGAR
+  - En LoL: Opciones > Video > Modo de ventana > "Sin bordes" (si no, el overlay no se ve).
+  - Abre el cliente de LoL: la app se conecta sola, no necesitas API key.
+  - Atajos: Ctrl+Shift+L muestra u oculta el overlay; Ctrl+Shift+X activa los clics a través.
+    (Si otra app ya los usa, Soporte LoL elige otros y te avisa. Puedes cambiarlos en Ajustes.)
+  - Al cerrar la ventana, la app se cierra por completo.
+
+La carpeta "Código fuente" es opcional: solo sirve si quieres modificar la app.
+
+Soporte LoL no está respaldado por Riot Games y no refleja las opiniones de Riot Games ni de nadie
+involucrado oficialmente en producir o administrar las propiedades de Riot Games. Riot Games y todas
+las propiedades asociadas son marcas comerciales o registradas de Riot Games, Inc.

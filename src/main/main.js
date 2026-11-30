@@ -1,0 +1,422 @@
+// Soporte LoL — proceso principal (ventanas, overlay, bandeja, atajos globales, IPC)
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, shell, Notification } = require('electron');
+const path = require('path');
+const store = require('./store');
+const dd = require('./ddragon');
+const lcu = require('./lcu');
+const riot = require('./riotapi');
+const svc = require('./services');
+const keys = require('./shortcuts');
+const updater = require('./updater');
+
+const ROOT = path.join(__dirname, '..', '..');
+const ICON = path.join(ROOT, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+
+let lastUpdate = null;
+const startHidden = process.argv.includes('--oculto');
+let perfActive = false; let S_overlayAuto = false; let inGame = false; let shownForLol = false;
+let mainWin = null; let overlayWin = null; let tray = null; let quitting = false;
+
+// Carpeta de datos propia (evita choques con otras apps que se llamen igual)
+app.setPath('userData', process.env.SOPORTE_LOL_USERDATA || path.join(app.getPath('appData'), 'SoporteLoL-Hextech'));
+const L = require('./log');
+L.init(app);
+L.log('Inicio Soporte LoL', app.getVersion(), process.platform, process.versions.electron, process.execPath, process.env.PORTABLE_EXECUTABLE_FILE || '');
+process.on('uncaughtException', (e) => L.log('ERROR no controlado:', e));
+process.on('unhandledRejection', (e) => L.log('Promesa rechazada:', e));
+// Que Windows no "congele" el dibujo cuando otra ventana (como el juego) cubre la app: el overlay debe seguir vivo
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+const gotLock = app.requestSingleInstanceLock({ execPath: process.execPath, launcher: process.env.PORTABLE_EXECUTABLE_FILE || '', version: app.getVersion() });
+if (!gotLock) { L.log('Ya hay otra instancia abierta; se cierra esta.'); app.quit(); }
+app.on('second-instance', (_e, argv, _cwd, data) => {
+  // Si abriste una versión nueva (otro .exe), esta se cierra y abre la nueva en su lugar
+  if (data && data.execPath && data.execPath !== process.execPath) {
+    L.log('Se abrió otra versión; cambiando a', data.execPath);
+    quitting = true; app.relaunch({ execPath: data.launcher || data.execPath, args: [] }); app.exit(0); return;
+  }
+  showMain();
+});
+app.setAppUserModelId('com.cesar.soportelol');
+
+function broadcast(name, payload) {
+  for (const w of [mainWin, overlayWin]) if (w && !w.isDestroyed()) w.webContents.send('evt', name, payload);
+}
+svc.onEmit((name, payload) => {
+  broadcast(name, payload);
+  const st = store.get().settings;
+  if (name === 'lcu' && payload && payload.connected && !shownForLol) {
+    shownForLol = true;
+    if (st.openWithLol === 'ventana' && mainWin && !mainWin.isVisible()) { L.log('LoL abierto: mostrando la app'); showMain(); }
+  }
+  if (name === 'liveGame') {
+    if (payload && st.openWithLol === 'overlay' && !overlayVisible() && !S_overlayAuto) { S_overlayAuto = true; toggleOverlay(true); }
+    if (!payload) S_overlayAuto = false;
+    updatePerf(!!payload);
+  }
+  if (name === 'postGame' && payload && payload.game && Notification.isSupported()) {
+    const g = payload.game;
+    const n = new Notification({ title: (g.win ? 'Victoria' : 'Derrota') + ' con ' + (g.champion ? g.champion.name : 'tu campeón') + ' · nota ' + g.fb.grade, body: `${g.kills}/${g.deaths}/${g.assists} · ${g.fb.csMin.toFixed(1)} CS/min · Toca para ver el resumen`, icon: ICON });
+    n.on('click', () => showMain()); n.show();
+  }
+});
+
+// ---------------- Ventana principal ----------------
+function createMain() {
+  mainWin = new BrowserWindow({
+    width: 1320, height: 860, minWidth: 980, minHeight: 640, frame: false, show: false,
+    backgroundColor: '#060b18', icon: ICON, title: 'Soporte LoL',
+    webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
+  });
+  mainWin.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'));
+  mainWin.once('ready-to-show', () => { if (startHidden) { L.log('Inicio oculto (con Windows): esperando a que abras LoL'); return; } if (!mainWin.isVisible()) mainWin.show(); L.log('Ventana principal visible'); });
+  if (!startHidden) setTimeout(() => { if (mainWin && !mainWin.isDestroyed() && !mainWin.isVisible()) { mainWin.show(); L.log('Ventana mostrada por respaldo'); } }, 4000);
+  mainWin.webContents.on('render-process-gone', (_e, d) => L.log('Interfaz cerrada inesperadamente:', d));
+  mainWin.webContents.on('console-message', (_e, level, message, line, source) => { if (level >= 3) L.log('[interfaz]', message, source + ':' + line); });
+  mainWin.webContents.on('did-fail-load', (_e, code, desc) => L.log('No cargó la interfaz:', code, desc));
+  if (process.env.SOPORTE_LOL_DEBUG) require('./debug').attach(mainWin, 'main');
+  mainWin.on('close', (e) => {
+    // Por defecto cerrar = salir por completo (overlay incluido). Solo se queda en la bandeja si lo activas en Ajustes.
+    if (!quitting && store.get().settings.closeToTray === true) { e.preventDefault(); mainWin.hide(); notifyTray(); return; }
+    if (!quitting) { quitting = true; L.log('Ventana cerrada: saliendo de la app'); setImmediate(() => app.quit()); }
+  });
+  mainWin.on('maximize', () => broadcast('win', { maximized: true }));
+  mainWin.on('unmaximize', () => broadcast('win', { maximized: false }));
+  mainWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+}
+let trayNotified = false;
+function notifyTray() {
+  if (trayNotified || !Notification.isSupported()) return;
+  trayNotified = true;
+  new Notification({ title: 'Soporte LoL sigue activo', body: 'Está en la bandeja del sistema. Ctrl+Shift+L muestra el overlay.', icon: ICON }).show();
+}
+function showMain() { if (!mainWin) createMain(); mainWin.show(); if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); }
+
+// ---------------- Overlay ----------------
+function createOverlay() {
+  const o = store.get().settings.overlay;
+  const area = screen.getPrimaryDisplay().workArea;
+  overlayWin = new BrowserWindow({
+    width: o.width || 340, height: o.height || 560,
+    x: o.x ?? (area.x + area.width - (o.width || 340) - 24), y: o.y ?? (area.y + 90),
+    frame: false, transparent: true, resizable: true, movable: true, minimizable: false, maximizable: false,
+    skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false, focusable: true, backgroundColor: '#00000000',
+    minWidth: 240, minHeight: 60, title: 'Soporte LoL — Overlay', icon: ICON,
+    webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false }
+  });
+  overlayWin.setAlwaysOnTop(true, 'screen-saver', 1); // nivel más alto
+  overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlayWin.setOpacity(o.opacity || 0.94);
+  overlayWin.loadFile(path.join(ROOT, 'src', 'renderer', store.get().settings.overlayStyle === 'clasico' ? 'overlay-clasico.html' : 'overlay.html'));
+  const saveBounds = () => { if (!overlayWin) return; const b = overlayWin.getBounds(); const mini = (store.get().settings.overlayLayout || {}).mini; store.setSettings({ overlay: mini ? { x: b.x, y: b.y } : { x: b.x, y: b.y, width: b.width, height: b.height } }); };
+  overlayWin.on('moved', saveBounds); overlayWin.on('resized', saveBounds);
+  overlayWin.on('closed', () => { overlayWin = null; });
+  if (process.env.SOPORTE_LOL_DEBUG) require('./debug').attach(overlayWin, 'overlay');
+  overlayWin.webContents.once('did-finish-load', () => { applyClickThrough(store.get().settings.overlay.clickThrough, false); applyOverlayLayout(false); });
+}
+// LoL a veces se pone encima al cambiar de ventana: mientras hay partida se reafirma que el overlay va arriba
+setInterval(() => { try { if (overlayWin && overlayWin.isVisible() && (inGame || svc.S.champSelect)) { overlayWin.setAlwaysOnTop(true, 'screen-saver', 1); overlayWin.moveTop(); } } catch { /* nada */ } }, 4000);
+function overlayVisible() { return !!(overlayWin && overlayWin.isVisible()); }
+function toggleOverlay(force) {
+  if (!overlayWin) createOverlay();
+  const show = force ?? !overlayVisible();
+  if (show) {
+    overlayWin.showInactive(); // no le roba el foco a LoL
+    overlayWin.setAlwaysOnTop(true, 'screen-saver', 1);
+    overlayWin.moveTop();
+    overlayWin.webContents.send('evt', 'overlayShown', true);
+  } else overlayWin.hide();
+  store.setSettings({ overlay: { visible: show } });
+  broadcast('overlayState', overlayStatus());
+  rebuildTray();
+}
+function applyClickThrough(on, notify = true) {
+  store.setSettings({ overlay: { clickThrough: on } });
+  if (overlayWin) {
+    overlayWin.setIgnoreMouseEvents(on, { forward: true });
+    overlayWin.setFocusable(!on);
+  }
+  if (notify) broadcast('overlayState', overlayStatus());
+  else broadcast('overlayState', overlayStatus());
+  rebuildTray();
+}
+function toggleClickThrough() { applyClickThrough(!store.get().settings.overlay.clickThrough); }
+function overlayStatus() { const s = store.get().settings.overlay; return { visible: overlayVisible(), clickThrough: s.clickThrough, opacity: s.opacity }; }
+
+// ---------------- Bandeja ----------------
+function updatePerf(game) {
+  if (game !== undefined) inGame = game;
+  const mode = store.get().settings.perfMode || 'auto';
+  const on = mode === 'siempre' || (mode === 'auto' && inGame);
+  if (on !== perfActive) { perfActive = on; L.log('Modo rendimiento:', on ? 'activado' : 'desactivado'); }
+  broadcast('perf', perfActive);
+}
+const OV_SIZES = { compacto: { w: 280, h: 440, z: 0.85 }, normal: { w: 340, h: 560, z: 1 }, grande: { w: 420, h: 700, z: 1.18 } };
+function applyOverlayLayout(resize) {
+  const lay = store.get().settings.overlayLayout || {};
+  const sz = OV_SIZES[lay.size] || OV_SIZES.normal;
+  if (overlayWin && !overlayWin.isDestroyed()) {
+    overlayWin.webContents.setZoomFactor(sz.z);
+    const mini = !!lay.mini && store.get().settings.overlayStyle !== 'clasico';
+    const b = overlayWin.getBounds(); const right = b.x + b.width;
+    if (mini) overlayWin.setBounds({ x: right - sz.w, y: b.y, width: sz.w, height: Math.round(74 * sz.z) });
+    else if (resize || b.height < 150) overlayWin.setBounds({ x: right - sz.w, y: b.y, width: sz.w, height: sz.h });
+  }
+  broadcast('overlayLayout', lay);
+}
+// El .exe portable real (tras un cambio de versión la variable puede apuntar al .exe viejo)
+function currentLauncher() {
+  const fs = require('fs');
+  const p = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (!p) return process.execPath;
+  const dir = path.dirname(p);
+  try {
+    const list = fs.readdirSync(dir).map(f => /^SoporteLoL-(\d+)\.(\d+)\.(\d+)-portable\.exe$/i.exec(f)).filter(Boolean)
+      .sort((a, b) => (b[1] - a[1]) || (b[2] - a[2]) || (b[3] - a[3]));
+    const mine = list.find(m => `${m[1]}.${m[2]}.${m[3]}` === app.getVersion());
+    if (mine) return path.join(dir, mine[0]);
+    if (fs.existsSync(p)) return p;
+    if (list[0]) return path.join(dir, list[0][0]);
+  } catch { /* usa lo que hay */ }
+  return fs.existsSync(p) ? p : process.execPath;
+}
+function applyLoginItem() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const s = store.get().settings;
+  const exe = currentLauncher();
+  try { app.setLoginItemSettings({ openAtLogin: !!s.autoStart, path: exe, args: ['--oculto'], name: 'Soporte LoL' }); L.log('Inicio con Windows:', s.autoStart ? 'activado → ' + exe : 'desactivado'); } catch (e) { L.log('Inicio con Windows falló:', e.message); }
+}
+
+function rebuildTray() {
+  if (!tray) return;
+  const s = store.get().settings;
+  const sc = (a) => a.replace('Control', 'Ctrl');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Abrir Soporte LoL', click: showMain },
+    { type: 'separator' },
+    { label: (overlayVisible() ? 'Ocultar overlay' : 'Mostrar overlay') + '    ' + sc(s.shortcuts.toggleOverlay), click: () => toggleOverlay() },
+    { label: 'Clics a través    ' + sc(s.shortcuts.toggleClickThrough), type: 'checkbox', checked: !!s.overlay.clickThrough, click: () => toggleClickThrough() },
+    { type: 'separator' },
+    { label: 'Salir', click: () => { quitting = true; app.quit(); } }
+  ]));
+}
+function createTray() {
+  const img = nativeImage.createFromPath(path.join(ROOT, 'assets', process.platform === 'win32' ? 'icon.ico' : 'tray.png'));
+  tray = new Tray(img.isEmpty() ? nativeImage.createFromPath(path.join(ROOT, 'assets', 'icon.png')).resize({ width: 16 }) : img);
+  tray.setToolTip('Soporte LoL');
+  tray.on('click', showMain);
+  rebuildTray();
+}
+
+// ---------------- Atajos ----------------
+// Dos detectores a la vez: el atajo normal de Windows (RegisterHotKey) y un respaldo de bajo nivel
+// (hook) que funciona aunque LoL tenga el foco u otra app use la misma combinación.
+const hook = require('./hook');
+const SHORTCUT_DEFAULTS = { toggleOverlay: 'Control+Shift+L', toggleClickThrough: 'Control+Shift+X' };
+const SHORTCUT_FALLBACKS = {
+  toggleOverlay: ['Control+Shift+L', 'Alt+Shift+L', 'Control+Shift+F10'],
+  toggleClickThrough: ['Control+Shift+X', 'Alt+Shift+X', 'Control+Shift+F11']
+};
+const lastFire = {};
+function fireShortcut(name, via) {
+  const now = Date.now();
+  if (now - (lastFire[name] || 0) < 450) return; // el mismo toque llega por los dos detectores
+  lastFire[name] = now;
+  L.log('Atajo presionado:', name, '(' + via + ')');
+  if (name === 'toggleOverlay') toggleOverlay();
+  else if (name === 'toggleClickThrough') toggleClickThrough();
+  broadcast('shortcutPressed', { name, via });
+}
+function registerShortcuts() {
+  const handlers = { toggleOverlay: () => fireShortcut('toggleOverlay', 'windows'), toggleClickThrough: () => fireShortcut('toggleClickThrough', 'windows') };
+  const changed = [];
+  // 1) Atajos guardados que son de Windows (Ctrl+C, Ctrl+V…) romperían copiar/pegar: se reemplazan
+  const cur = store.get().settings.shortcuts;
+  for (const name of Object.keys(SHORTCUT_DEFAULTS)) {
+    const old = cur[name]; const sys = keys.systemConflict(old);
+    if (sys) { store.setSettings({ shortcuts: { [name]: SHORTCUT_DEFAULTS[name] } }); changed.push({ name, accelerator: SHORTCUT_DEFAULTS[name], reason: (old || '').replace('Control', 'Ctrl') + ' es ' + sys + ' en Windows' }); }
+  }
+  if (changed.length) store.setSettings({ shortcutsCustom: false });
+  let st = keys.registerAll(store.get().settings.shortcuts, handlers);
+  // 2) Si otra app ya usa la combinación y no la elegiste tú, se usa una alternativa libre
+  if (!store.get().settings.shortcutsCustom) {
+    for (const name of Object.keys(SHORTCUT_FALLBACKS)) {
+      if (st[name] && st[name].ok) continue;
+      const taken = Object.values(store.get().settings.shortcuts);
+      for (const alt of SHORTCUT_FALLBACKS[name]) {
+        if (taken.includes(alt) && store.get().settings.shortcuts[name] !== alt) continue;
+        store.setSettings({ shortcuts: { [name]: alt } });
+        st = keys.registerAll(store.get().settings.shortcuts, handlers);
+        if (st[name].ok) { const c = changed.find(x => x.name === name); if (c) c.accelerator = alt; else changed.push({ name, accelerator: alt }); break; }
+      }
+    }
+  }
+  // 3) Respaldo: aunque Windows no deje registrar la combinación, el hook la detecta igual
+  const hookOn = hook.start(fireShortcut);
+  hook.setCombos(store.get().settings.shortcuts);
+  if (hookOn) for (const v of Object.values(st)) if (!v.ok) { v.ok = true; v.viaHook = true; v.error = null; }
+  for (const v of Object.values(st)) v.hook = hookOn;
+  if (changed.length) { L.log('Atajos cambiados:', changed); setTimeout(() => broadcast('shortcutFallback', changed), 2500); }
+  broadcast('shortcuts', st);
+  return st;
+}
+function suspendShortcuts() { require('electron').globalShortcut.unregisterAll(); hook.pause(true); }
+
+// ---------------- IPC ----------------
+function safe(fn) {
+  return async (_e, ...args) => {
+    try { return { ok: true, data: await fn(...args) }; }
+    catch (e) { return { ok: false, error: e.message || String(e), status: e.status, noKey: e.noKey }; }
+  };
+}
+function applySettingsSideEffects(s) {
+  riot.configure({ apiKey: s.apiKey, platform: s.platform, region: s.region });
+  lcu.setLeaguePath(s.leaguePath);
+  svc.setAutoImport(s.autoImport);
+  if (overlayWin) overlayWin.setOpacity(s.overlay.opacity || 0.94);
+}
+
+function setupIpc() {
+  ipcMain.handle('app:init', safe(async () => {
+    const d = store.get();
+    return {
+      version: app.getVersion(), settings: d.settings, notes: d.notes, quickNote: d.quickNote, manualMatches: d.manualMatches,
+      dd: dd.clientData(), lcu: svc.S.lcu, timers: svc.S.timers, champSelect: svc.S.champSelect, liveGame: svc.S.liveGame,
+      overlayBuild: svc.S.overlayBuild, scout: svc.S.scout || null, activeNotes: svc.S.activeNotes || [], update: lastUpdate, perf: perfActive, overlay: overlayStatus(), shortcuts: keys.status(), userData: app.getPath('userData')
+    };
+  }));
+  ipcMain.handle('dd:refresh', safe(async () => { await dd.refresh(store.get().settings.lang); const c = dd.clientData(); broadcast('dd', c); return c.version; }));
+  ipcMain.handle('settings:set', safe(async (patch) => {
+    const s = store.setSettings(patch); applySettingsSideEffects(s); rebuildTray(); broadcast('settings', s);
+    if (patch.overlayLayout) applyOverlayLayout(!!patch.overlayLayout.size || 'mini' in patch.overlayLayout);
+    if ('overlayStyle' in patch && overlayWin && !overlayWin.isDestroyed()) { const vis = overlayVisible(); overlayWin.destroy(); overlayWin = null; createOverlay(); if (vis) setTimeout(() => toggleOverlay(true), 400); }
+    if ('perfMode' in patch) updatePerf();
+    if ('autoStart' in patch) applyLoginItem();
+    return s;
+  }));
+  ipcMain.handle('cs:hover', safe(async (o) => svc.champSelectHover(o)));
+  ipcMain.handle('spells:set', safe(async (o) => svc.setSpells(o)));
+  ipcMain.handle('meta:build', safe(async ({ champ, role }) => svc.proBuildFor(champ, role)));
+  ipcMain.handle('meta:status', safe(async () => svc.metaStatus()));
+  ipcMain.handle('meta:refresh', safe(async () => svc.metaRefresh()));
+  ipcMain.handle('lp:get', safe(async () => { await svc.snapshotLP().catch(() => {}); return svc.lpSummary(); }));
+  ipcMain.handle('timeline:get', safe(async (gameId) => svc.timelineFor(gameId)));
+  ipcMain.handle('coach:goals', safe(async () => svc.goalsInfo()));
+  ipcMain.handle('coach:newGoal', safe(async () => svc.newGoal()));
+  ipcMain.handle('coach:pool', safe(async () => svc.idealPool()));
+  ipcMain.handle('coach:lane', safe(async (q) => q ? svc.laneFor(q) : svc.getLane()));
+  ipcMain.handle('tilt:mute', safe(async () => svc.muteTiltToday()));
+  ipcMain.handle('stats:get', safe(async () => svc.champStats()));
+  ipcMain.handle('shortcut:check', safe(async (acc) => keys.checkConflict(acc)));
+  ipcMain.handle('shortcut:suspend', safe(async () => { suspendShortcuts(); return true; }));
+  ipcMain.handle('shortcut:resume', safe(async () => { hook.pause(false); return registerShortcuts(); }));
+  ipcMain.handle('shortcut:reset', safe(async () => { store.setSettings({ shortcuts: { ...SHORTCUT_DEFAULTS }, shortcutsCustom: false }); hook.pause(false); registerShortcuts(); rebuildTray(); broadcast('settings', store.get().settings); return keys.status(); }));
+  ipcMain.handle('shortcut:set', safe(async ({ name, accelerator }) => {
+    const prev = store.get().settings.shortcuts[name];
+    const others = Object.entries(store.get().settings.shortcuts).filter(([k]) => k !== name).map(([, v]) => keys.normalize(v));
+    hook.pause(false);
+    if (others.includes(keys.normalize(accelerator))) { registerShortcuts(); throw new Error('Esa combinación ya la usa el otro atajo.'); }
+    const chk = keys.checkConflict(accelerator);
+    if (!chk.ok) { registerShortcuts(); throw new Error(chk.warnings.join(' ')); }
+    store.setSettings({ shortcuts: { [name]: accelerator }, shortcutsCustom: true });
+    const st = registerShortcuts();
+    if (!st[name].ok) { store.setSettings({ shortcuts: { [name]: prev } }); registerShortcuts(); throw new Error(st[name].error); }
+    L.log('Atajo cambiado:', name, '→', accelerator, st[name].viaHook ? '(solo con el detector de respaldo: otra app también usa esta combinación)' : '');
+    rebuildTray(); broadcast('settings', store.get().settings);
+    return keys.status();
+  }));
+  ipcMain.handle('overlay:toggle', safe(async (force) => { toggleOverlay(force); return overlayStatus(); }));
+  ipcMain.handle('overlay:clickthrough', safe(async (on) => { applyClickThrough(on ?? !store.get().settings.overlay.clickThrough); return overlayStatus(); }));
+  ipcMain.handle('overlay:interactive', safe(async (on) => { // permite interactuar mientras el mouse esté encima aunque haya click-through
+    if (overlayWin && store.get().settings.overlay.clickThrough) overlayWin.setIgnoreMouseEvents(!on, { forward: true }); return true;
+  }));
+  ipcMain.handle('build:get', safe(async ({ champ, role, enemies }) => svc.buildFor(champ, role, enemies || [])));
+  ipcMain.handle('overlay:setBuild', safe(async ({ champ, role, enemies }) => { svc.setOverlayBuild(champ, role, enemies || []); return svc.S.overlayBuild; }));
+  if (process.env.SOPORTE_LOL_DEBUG) ipcMain.handle('debug:fight', safe(async (players) => require('./knowledge/teamfight').analyze(dd.state, players, (p) => p.champion && dd.state.champions[p.champion.id])));
+  if (process.env.SOPORTE_LOL_DEBUG) ipcMain.handle('debug:emit', safe(async (name, payload) => broadcast(name, payload)));
+  ipcMain.handle('progress:get', safe(async () => svc.progress()));
+  ipcMain.handle('mnotes:get', safe(async () => svc.matchupNotes()));
+  ipcMain.handle('mnotes:save', safe(async (list) => svc.saveMatchupNotes(list)));
+  ipcMain.handle('mnotes:active', safe(async () => svc.S.activeNotes || []));
+  ipcMain.handle('update:check', safe(async () => { const r = await updater.check(store.get().settings.updateRepo); lastUpdate = r; broadcast('update', r); return r; }));
+  ipcMain.handle('update:apply', safe(async () => { if (!lastUpdate || !lastUpdate.available) throw new Error('No hay actualización pendiente.'); quitting = true; return updater.apply(lastUpdate.available, (pct) => broadcast('updateProgress', pct)); }));
+  ipcMain.handle('update:folder', safe(async () => updater.openFolder()));
+  ipcMain.handle('guide:champ', safe(async ({ champ, role, enemies }) => svc.champGuide(champ, { role, enemies })));
+  ipcMain.handle('style:list', safe(async () => svc.STYLE_LIST));
+  ipcMain.handle('style:build', safe(async ({ champ, role, style }) => svc.styleBuild(champ, role, style)));
+  ipcMain.handle('random:roll', safe(async (opts) => svc.randomRoll(opts)));
+  ipcMain.handle('import:runes', safe(async (b, opts) => svc.importRunes(b, opts)));
+  ipcMain.handle('import:spells', safe(async (b) => svc.importSpells(b)));
+  ipcMain.handle('import:items', safe(async (b) => svc.importItems(b)));
+  ipcMain.handle('overlay:setCustom', safe(async (b) => { svc.S.overlayBuild = b; broadcast('overlayBuild', b); return true; }));
+  ipcMain.handle('draft:suggest', safe(async (args) => svc.draftSuggest(args)));
+  ipcMain.handle('profile:get', safe(async () => svc.myProfile(store.get().settings)));
+  ipcMain.handle('player:lookup', safe(async ({ riotId, puuid }) => svc.lookupPlayer(riotId, puuid)));
+  ipcMain.handle('live:teams', safe(async () => svc.liveTeams(store.get().settings)));
+  ipcMain.handle('timer:add', safe(async (t) => svc.addTimer(t)));
+  ipcMain.handle('timer:remove', safe(async (id) => svc.removeTimer(id)));
+  ipcMain.handle('timer:clear', safe(async () => svc.clearTimers()));
+  ipcMain.handle('notes:save', safe(async (notes) => { store.get().notes = notes; store.save(); broadcast('notes', notes); return true; }));
+  ipcMain.handle('quicknote:set', safe(async (txt) => { store.get().quickNote = txt; store.save(); broadcast('quickNote', txt); return true; }));
+  ipcMain.handle('manual:add', safe(async (list) => {
+    const arr = Array.isArray(list) ? list : [list];
+    for (const m of arr) store.get().manualMatches.push({ ...m, id: 'm' + Date.now() + Math.random().toString(36).slice(2, 6), date: m.date || Date.now() });
+    store.save(); return store.get().manualMatches;
+  }));
+  ipcMain.handle('manual:remove', safe(async (id) => { const d = store.get(); d.manualMatches = d.manualMatches.filter(m => m.id !== id); store.save(); return d.manualMatches; }));
+  ipcMain.handle('manual:parse', safe(async (text) => svc.analysis.parsePasted(text)));
+  ipcMain.handle('riot:test', safe(async () => {
+    const s = store.get().settings;
+    if (!riot.hasKey()) throw new Error('No hay API key.');
+    if (!s.riotId || !s.riotId.includes('#')) { await riot.api.accountByRiotId('Riot', 'NA1').catch(e => { if (e.status !== 404) throw e; }); return 'La key funciona.'; }
+    const [n, t] = [s.riotId.slice(0, s.riotId.lastIndexOf('#')), s.riotId.slice(s.riotId.lastIndexOf('#') + 1)];
+    const acc = await riot.api.accountByRiotId(n, t);
+    return 'La key funciona. Cuenta encontrada: ' + acc.gameName + '#' + acc.tagLine;
+  }));
+  ipcMain.handle('meta:open', safe(async () => { svc.loadMeta(); await shell.openPath(svc.metaPath()); return svc.metaPath(); }));
+  ipcMain.handle('meta:reload', safe(async () => { svc.loadMeta(); return Object.keys(svc.S.meta.tiers || {}).length; }));
+  ipcMain.handle('lcu:retry', safe(async () => { await svc.pollLcu(); return svc.S.lcu; }));
+  ipcMain.handle('open:external', safe(async (url) => { if (/^https:\/\/(developer\.riotgames\.com|support-leagueoflegends\.riotgames\.com|www\.leagueoflegends\.com)/.test(url)) await shell.openExternal(url); return true; }));
+  ipcMain.handle('win:minimize', safe(async () => mainWin && mainWin.minimize()));
+  ipcMain.handle('win:maximize', safe(async () => { if (!mainWin) return; mainWin.isMaximized() ? mainWin.unmaximize() : mainWin.maximize(); }));
+  ipcMain.handle('win:close', safe(async () => mainWin && mainWin.close()));
+  ipcMain.handle('win:quit', safe(async () => { quitting = true; app.quit(); }));
+  ipcMain.handle('overlay:hide', safe(async () => toggleOverlay(false)));
+}
+
+// ---------------- Arranque ----------------
+app.whenReady().then(async () => {
+  if (!gotLock) return;
+  L.log('App lista; datos en', app.getPath('userData'));
+  store.load();
+  const s = store.get().settings;
+  applySettingsSideEffects(s);
+  svc.loadMeta();
+  applyLoginItem();
+  // Data Dragon: parche más reciente en cada arranque y revisión diaria
+  dd.refresh(s.lang).then((r) => { L.log('Data Dragon:', r); broadcast('dd', dd.clientData()); }).catch(e => L.log('Data Dragon falló:', e));
+  if (process.env.SOPORTE_LOL_DEBUG) require('./debug').fakeImages();
+  setupIpc();
+  createMain(); L.log('Ventana creada');
+  setTimeout(() => {
+    try { createTray(); L.log('Bandeja lista'); } catch (e) { L.log('Bandeja falló:', e); }
+    try { const r = registerShortcuts(); L.log('Atajos:', r); } catch (e) { L.log('Atajos fallaron:', e); }
+  }, 50);
+  if (s.overlay.visible) setTimeout(() => toggleOverlay(true), 1500);
+  // Buscar actualizaciones al iniciar y cada 6 horas
+  const autoUpdate = async () => { if (store.get().settings.autoCheckUpdates === false) return; try { lastUpdate = await updater.check(store.get().settings.updateRepo); if (lastUpdate.available) { L.log('Actualización disponible:', lastUpdate.available.version); broadcast('update', lastUpdate); } } catch (e) { L.log('Buscar actualización falló:', e.message); } };
+  setTimeout(autoUpdate, 15000); setInterval(autoUpdate, 6 * 3600 * 1000);
+  setTimeout(() => L.log('Funcionando OK (10 s)', 'cliente:', svc.S.lcu.connected ? 'conectado' : (svc.S.lcu.error || 'no')), 10000);
+  setInterval(async () => { const before = dd.state.version; await dd.refresh(store.get().settings.lang); if (dd.state.version !== before || Date.now() - dd.state.loadedAt < 5000) broadcast('dd', dd.clientData()); }, 6 * 3600 * 1000);
+
+  // Bucles de detección (cliente y partida)
+  const lcuLoop = async () => { await svc.pollLcu(); setTimeout(lcuLoop, svc.S.lcu.phase === 'ChampSelect' ? 1500 : 3000); };
+  const liveLoop = async () => { await svc.pollLive(store.get().settings).catch(() => {}); setTimeout(liveLoop, svc.S.liveGame ? 2000 : 4000); };
+  setTimeout(lcuLoop, 800); setTimeout(liveLoop, 1500);
+});
+
+app.on('before-quit', () => { quitting = true; L.log('Cerrando la app'); });
+app.on('child-process-gone', (_e, d) => L.log('Proceso interno terminó:', d));
+process.on('exit', (c) => L.log('Salida del proceso, código', c));
+app.on('will-quit', () => { require('electron').globalShortcut.unregisterAll(); hook.stop(); });
+app.on('window-all-closed', () => { /* sigue en la bandeja */ });

@@ -1,0 +1,63 @@
+{
+  "name": "soporte-lol",
+  "productName": "Soporte LoL",
+  "version": "1.9.4",
+  "description": "Asistente y overlay para League of Legends",
+  "main": "src/main/main.js",
+  "author": "César Sánchez",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "icons": "node build/make-icons.js",
+    "dist": "electron-builder --win dir --x64 && bash build/make-portable.sh"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "pe-library": "^2.0.3",
+    "png-to-ico": "^3.0.2",
+    "resedit": "^3.1.1"
+  },
+  "build": {
+    "appId": "com.cesar.soportelol",
+    "productName": "Soporte LoL",
+    "copyright": "© 2026 César Sánchez",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json",
+      "!src/**/*.map"
+    ],
+    "asar": true,
+    "afterPack": "./build/after-pack.mjs",
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false,
+      "artifactName": "SoporteLoL-${version}-portable.exe"
+    },
+    "electronLanguages": [
+      "es",
+      "es-419",
+      "en-US"
+    ],
+    "npmRebuild": false,
+    "asarUnpack": [
+      "node_modules/uiohook-napi/**"
+    ]
+  },
+  "dependencies": {
+    "uiohook-napi": "^1.5.5"
+  }
+}

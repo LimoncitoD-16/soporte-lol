@@ -546,7 +546,7 @@ async function startScout(session) {
     const meS = allies.find(p => p.isMe);
     if (meS) { S._laneFor = null; buildLane(champByKey(meS.championId), (meS.selectedPosition || '').toUpperCase() || (S.champSelect && S.champSelect.myRole) || require('./store').get().settings.role, enemies.map(p => ({ champion: champByKey(p.championId), position: p.selectedPosition }))).catch(() => {}); }
   }
-  S.scout = { gameId, status: 'cargando', at: Date.now(), allies: allies.map(p => ({ ...p, champion: lite(champByKey(p.championId)), loading: true })), enemies: enemies.map(p => ({ ...p, champion: lite(champByKey(p.championId)), loading: true })) };
+  S.scout = { gameId, status: 'cargando', at: Date.now(), alliesTop: mineIsOne, myPos: ((allies.find(p => p.isMe) || {}).selectedPosition || '').toUpperCase(), allies: allies.map(p => ({ ...p, champion: lite(champByKey(p.championId)), loading: true })), enemies: enemies.map(p => ({ ...p, champion: lite(champByKey(p.championId)), loading: true })) };
   emit('scout', S.scout);
   require('./log').log('Analizando jugadores de la partida', gameId, 'aliados', allies.length, 'rivales', enemies.length, 'con puuid', [...allies, ...enemies].filter(p => p.puuid).length);
   const jobs = [...enemies.map((p, i) => ['enemies', i, p]), ...allies.map((p, i) => ['allies', i, p])];
@@ -938,5 +938,5 @@ module.exports = {
   goalsInfo, newGoal, idealPool, laneFor, getLane: () => S.lane || null,
   setAutoImport, champStats, champGuide, recordHistory, progress, postGameSummary, matchupNotes, saveMatchupNotes, refreshActiveNotes, styleBuild, randomRoll, importRunes, importSpells, importItems, STYLE_LIST: styles.STYLE_LIST,
   S, onEmit, pollLcu, pollLive, champSelectHover, setSpells, proBuildFor, metaStatus: () => META.status(), metaRefresh: () => { META.refresh(true); return META.status(); }, lpSummary, snapshotLP, timelineFor, muteTiltToday, speak, addTimer, removeTimer, clearTimers, buildFor, setOverlayBuild, draftSuggest,
-  myProfile, lookupPlayer, liveTeams, loadMeta, metaPath, analysis: A
+  champById, myProfile, lookupPlayer, liveTeams, loadMeta, metaPath, analysis: A
 };

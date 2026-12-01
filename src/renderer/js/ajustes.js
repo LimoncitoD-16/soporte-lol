@@ -34,6 +34,10 @@ function renderAjustes() {
     <div class="card fade-in"><div class="eyebrow">Cola</div><h2>Aceptar partida automáticamente</h2>
       <label class="row small"><span class="switch"><input type="checkbox" id="sAcc" ${s.autoAccept ? 'checked' : ''}><span></span></span> Aceptar la partida cuando salga (si no la aceptas o rechazas tú antes)</label>
       <label class="row small" style="margin-top:10px">Esperar <select class="input" id="sAccDelay" style="width:90px">${[0, 1, 2, 3, 5, 8].map(n => `<option value="${n}" ${Number(s.autoAcceptDelay ?? 2) === n ? 'selected' : ''}>${n} s</option>`).join('')}</select> antes de aceptar</label></div>
+    <div class="card fade-in"><div class="eyebrow">Al cargar la partida</div><h2>Pantalla de carga</h2>
+      <label class="row small"><span class="switch"><input type="checkbox" id="sLoad" ${s.loadingScreen !== false ? 'checked' : ''}><span></span></span> Mostrar a los 10 jugadores sobre la pantalla de carga</label>
+      <div class="muted small" style="margin-top:8px;line-height:1.5">Rango, % de victorias, cómo le va con su campeón y una fortaleza (aliados) o debilidad (rivales) de cada uno, encima de su tarjeta. Aparece sola en la pantalla de carga y se quita sola al empezar la partida; no estorba al mouse. Si la apagas, los jugadores vuelven a salir en el overlay.</div>
+      <button class="btn sm" id="sLoadTest" style="margin-top:10px">${U.svg('eye', 'width="14"')} Ver ejemplo 8 s</button></div>
     <div class="card fade-in"><div class="eyebrow">Tu rival de línea</div><h2>Consejos contra tu rival</h2>
       <label class="row small"><span class="switch"><input type="checkbox" id="sLane" ${s.laneTips !== false ? 'checked' : ''}><span></span></span> Mostrar consejos contra tu rival de línea</label>
       <div class="muted small" style="margin-top:8px;line-height:1.5">Al fijar tu campeón (Draft), al cargar la partida (Jugadores) y los primeros minutos en el overlay: quién suele ganar la línea, cuánto tarda su definitiva y qué evitar contra él, con los consejos oficiales de Riot en español.</div></div>
@@ -145,6 +149,8 @@ function renderAjustes() {
   const setS = async (patch) => { st.settings = await call('settings:set', patch); };
   $$('[data-ajsec]', el).forEach(b => b.onclick = () => { st.ajSec = b.dataset.ajsec; renderAjustes(); const v = el.closest('.view'); if (v) v.scrollTop = 0; });
   $('#sLane').onchange = (e) => setS({ laneTips: e.target.checked });
+  $('#sLoad').onchange = (e) => setS({ loadingScreen: e.target.checked });
+  $('#sLoadTest').onclick = () => call('loading:test').then(() => U.toast('Mostrando el ejemplo encima de todo por 8 segundos.')).catch(e => U.toast(e.message, 'err'));
   $('#sGoal').onchange = async (e) => { await setS({ goals: { on: e.target.checked } }); st.goals = await call('coach:goals').catch(() => st.goals); };
   $('#sPool').onchange = (e) => setS({ pool: { on: e.target.checked } });
   $$('[data-poolrole]', el).forEach(b => b.onclick = async () => { const cur = ((st.settings.pool || {}).roles || []).slice(); const r = b.dataset.poolrole; const i = cur.indexOf(r); if (i >= 0) cur.splice(i, 1); else cur.push(r); await setS({ pool: { roles: cur.slice(-3) } }); st.pool = null; renderAjustes(); });

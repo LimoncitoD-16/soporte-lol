@@ -150,6 +150,12 @@ function secDraft() {
   const parts = [];
   if (r.bans[0] && !(cs.myBan && cs.myBan.done)) parts.push(line(r.bans[0], 'ban'));
   if (r.picks[0] && !(cs.myPick && cs.myPick.done)) parts.push(line(r.picks[0], 'pick'));
+  // De tu pool: contra tu línea / contra su equipo / lo mejor de ambos
+  const pp = r.poolPicks;
+  if (pp && !(cs.myPick && cs.myPick.done) && (pp.vsLane || pp.vsTeam || pp.both)) {
+    const pl = (lbl, x) => x ? `<div class="ov-pp">${cimg(x.id)}<div style="min-width:0"><span class="muted">${lbl}</span> <b>${esc(x.name)}</b><div class="muted small">${esc(x.why)}</div></div></div>` : '';
+    parts.push(`<div class="ov-phase" style="margin-top:6px">De tu pool</div>${pl('Línea:', pp.vsLane)}${pl('Equipo:', pp.vsTeam)}${pl('Ambos:', pp.both)}`);
+  }
   const b = r.bot;
   if (b && b.partner && b.current) parts.push(`<div class="ov-dl">${cimg(b.partner.id)}<div style="min-width:0"><b>Dupla con ${esc(b.partner.name)}</b><div class="muted small">${esc(b.current.reason || 'Combinación normal, sin sinergia especial.')}</div></div></div>`);
   else if (b && b.partner && b.best && b.best[0]) parts.push(`<div class="ov-dl">${cimg(b.partner.id)}<div style="min-width:0"><b>Con tu ${b.role === 'BOTTOM' ? 'support' : 'ADC'} ${esc(b.partner.name)}: ${esc(b.best.slice(0, 3).map(x => x.name).join(', '))}</b><div class="muted small">${esc(b.best[0].name)}: ${esc(b.best[0].reason)}</div></div></div>`);
@@ -193,12 +199,14 @@ function render() {
   renderHead();
   const ph = phase();
   let list = [];
+  // Con la pantalla de carga activa, los jugadores salen allá (no aquí) para no saturar el overlay
+  const scoutHere = O.settings && O.settings.loadingScreen === false;
   if (ph === 'seleccion') list = [secGoal(), secDraft(), secChamp(), secBuild(), secNotes()];
-  else if (ph === 'carga') list = [secRival(), secScout(), secGoal(), secChamp(), secNotes()];
+  else if (ph === 'carga') list = [secRival(), scoutHere ? secScout() : null, secGoal(), secChamp(), secNotes()];
   else if (ph === 'muerto') list = [secDead(), secFight(true), secTimers(), secGoal(), secNotes()];
   else if (ph === 'partida') list = [secGoal(), O.live.gameTime < 240 ? secRival() : null, secFight(), secBuild(), secSkill(), secTimers(), secNotes(), secQuick()];
   else list = [secChamp(), secTimers(), secQuick()];
-  if (O.live && O.live.gameTime < 150 && O.scout && ph === 'partida') list.splice(2, 0, secScout());
+  if (scoutHere && O.live && O.live.gameTime < 150 && O.scout && ph === 'partida') list.splice(2, 0, secScout());
   list = list.filter(Boolean);
   const body = $('#body');
   const order = list.map(s => s.key).join(',');

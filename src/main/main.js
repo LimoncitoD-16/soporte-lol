@@ -40,7 +40,7 @@ app.on('second-instance', (_e, argv, _cwd, data) => {
 app.setAppUserModelId('com.cesar.soportelol');
 
 function broadcast(name, payload) {
-  for (const w of [mainWin, overlayWin]) if (w && !w.isDestroyed()) w.webContents.send('evt', name, payload);
+  for (const w of [mainWin, overlayWin, loadWin]) if (w && !w.isDestroyed()) w.webContents.send('evt', name, payload);
 }
 svc.onEmit((name, payload) => {
   broadcast(name, payload);
@@ -49,7 +49,9 @@ svc.onEmit((name, payload) => {
     shownForLol = true;
     if (st.openWithLol === 'ventana' && mainWin && !mainWin.isVisible()) { L.log('LoL abierto: mostrando la app'); showMain(); }
   }
+  if (name === 'scout') onScoutForLoading(payload);
   if (name === 'liveGame') {
+    if (payload) hideLoading('la partida empezó');
     if (payload && st.openWithLol === 'overlay' && !overlayVisible() && !S_overlayAuto) { S_overlayAuto = true; toggleOverlay(true); }
     if (!payload) S_overlayAuto = false;
     updatePerf(!!payload);
@@ -91,6 +93,48 @@ function notifyTray() {
   new Notification({ title: 'Soporte LoL sigue activo', body: 'Está en la bandeja del sistema. Ctrl+Shift+L muestra el overlay.', icon: ICON }).show();
 }
 function showMain() { if (!mainWin) createMain(); mainWin.show(); if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); }
+
+// ---------------- Pantalla de carga (estilo Itero) ----------------
+// Una capa transparente que aparece SOLO mientras ves la pantalla de carga, con el rango, winrate,
+// fortalezas y debilidades de los 10 jugadores. Se quita sola cuando empieza la partida.
+let loadWin = null; let loadShownFor = null; let loadDoneFor = null; let loadTimer = null; let loadHidOverlay = false;
+function createLoadWin() {
+  const d = screen.getPrimaryDisplay().bounds;
+  loadWin = new BrowserWindow({
+    x: d.x, y: d.y, width: d.width, height: d.height, frame: false, transparent: true, resizable: false, movable: false,
+    minimizable: false, maximizable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false,
+    backgroundColor: '#00000000', title: 'Soporte LoL — Pantalla de carga', icon: ICON,
+    webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false }
+  });
+  loadWin.setIgnoreMouseEvents(true);               // nunca estorba al mouse
+  loadWin.setAlwaysOnTop(true, 'screen-saver', 2);
+  loadWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  loadWin.loadFile(path.join(ROOT, 'src', 'renderer', 'loading.html'));
+  loadWin.on('closed', () => { loadWin = null; });
+  if (process.env.SOPORTE_LOL_DEBUG) require('./debug').attach(loadWin, 'carga');
+}
+function onScoutForLoading(sc) {
+  if (!sc) { hideLoading('sin partida'); loadDoneFor = null; return; }
+  if (store.get().settings.loadingScreen === false) return;
+  if (loadDoneFor === sc.gameId || svc.S.liveGame) return;        // ya empezó esa partida
+  if (loadShownFor === sc.gameId && loadWin && loadWin.isVisible()) return;
+  if (!loadWin) createLoadWin();
+  loadShownFor = sc.gameId;
+  const show = () => {
+    if (!loadWin) return;
+    // El overlay normal se aparta mientras ves la pantalla de carga (vuelve solo al empezar la partida)
+    if (overlayVisible()) { overlayWin.hide(); loadHidOverlay = true; }
+    loadWin.webContents.send('evt', 'scout', sc); loadWin.showInactive(); loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); L.log('Pantalla de carga: mostrando jugadores'); };
+  if (loadWin.webContents.isLoading()) loadWin.webContents.once('did-finish-load', show); else show();
+  clearTimeout(loadTimer); loadTimer = setTimeout(() => hideLoading('tiempo máximo'), 6 * 60 * 1000);
+}
+function hideLoading(why) {
+  clearTimeout(loadTimer);
+  if (loadShownFor) loadDoneFor = loadShownFor;
+  if (loadWin && loadWin.isVisible()) { loadWin.hide(); L.log('Pantalla de carga: oculta (' + why + ')'); }
+  if (loadHidOverlay) { loadHidOverlay = false; if (overlayWin && store.get().settings.overlay.visible !== false) { overlayWin.showInactive(); overlayWin.setAlwaysOnTop(true, 'screen-saver', 1); } }
+}
+setInterval(() => { try { if (loadWin && loadWin.isVisible()) { loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); } } catch { /* nada */ } }, 2500);
 
 // ---------------- Overlay ----------------
 function createOverlay() {
@@ -301,6 +345,18 @@ function setupIpc() {
   ipcMain.handle('meta:refresh', safe(async () => svc.metaRefresh()));
   ipcMain.handle('lp:get', safe(async () => { await svc.snapshotLP().catch(() => {}); return svc.lpSummary(); }));
   ipcMain.handle('timeline:get', safe(async (gameId) => svc.timelineFor(gameId)));
+  ipcMain.handle('loading:test', safe(async () => {
+    // Ejemplo con datos inventados para ver cómo se acomoda sobre tu pantalla
+    const ids = ['Garen', 'LeeSin', 'Ahri', 'Jinx', 'Thresh', 'Darius', 'Viego', 'Zed', 'Caitlyn', 'Nautilus'];
+    const tiers = ['GOLD', 'SILVER', 'PLATINUM', 'SILVER', 'GOLD', 'EMERALD', 'GOLD', 'PLATINUM', 'SILVER', 'BRONZE'];
+    const pos = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+    const mk = (i) => { const c = svc.champById ? svc.champById(ids[i]) : null; const w = 20 + i * 3; return { riotId: 'Jugador ' + (i + 1) + '#LAN', champion: c ? { id: c.id, key: c.key, name: c.name, image: c.image.full } : { id: ids[i], name: ids[i] }, position: pos[i % 5], isMe: i === 2, rank: { tier: tiers[i], division: ['I', 'II', 'III', 'IV'][i % 4], lp: 10 + i * 7, wins: w, losses: 18 + (i % 4) * 4 }, games: 12, winrate: [0.58, 0.42, 0.5, 0.67, 0.33][i % 5], kda: 2 + (i % 4) * 0.7, champGames: i % 3 === 0 ? 0 : 3 + i, champWr: 0.4 + (i % 5) * 0.06, tags: i % 4 === 0 ? [{ t: 'Racha de 3 derrotas', k: 'bad' }] : i % 4 === 1 ? [{ t: 'Main de ' + ids[i], k: 'good' }] : [], strengths: ['Farmea muy bien'], weaknesses: ['Muere mucho a inicio de partida'], exploit: [] }; };
+    const sc = { gameId: 'ejemplo', status: 'listo', alliesTop: true, myPos: 'MIDDLE', allies: [0, 1, 2, 3, 4].map(mk), enemies: [5, 6, 7, 8, 9].map(mk) };
+    if (!loadWin) createLoadWin();
+    const show = () => { loadWin.webContents.send('evt', 'scout', sc); loadWin.showInactive(); loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); setTimeout(() => { if (!loadWin) return; if (!svc.S.scout || svc.S.liveGame || loadDoneFor === svc.S.scout.gameId) loadWin.hide(); else loadWin.webContents.send('evt', 'scout', svc.S.scout); }, 8000); };
+    if (loadWin.webContents.isLoading()) loadWin.webContents.once('did-finish-load', show); else show();
+    return true;
+  }));
   ipcMain.handle('coach:goals', safe(async () => svc.goalsInfo()));
   ipcMain.handle('coach:newGoal', safe(async () => svc.newGoal()));
   ipcMain.handle('coach:pool', safe(async () => svc.idealPool()));

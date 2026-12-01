@@ -106,6 +106,13 @@ async function csHover(type, id, btn) {
 function inCS() { return !!st.champSelect; }
 // Tarjeta "Ahora": una sola instrucción clara según el momento de la selección
 // Sinergia ADC + support siempre a la vista en la tarjeta "Ahora"
+// Lo mejor de TU pool: contra tu línea, contra su equipo y para ambas
+function poolPicksHtml(pp) {
+  if (!pp || !(pp.vsLane || pp.vsTeam || pp.both)) return '';
+  const cell = (label, icon, x) => x ? `<button class="pp-cell" data-bpk="${x.id}" title="${esc(x.mine)}"><div class="eyebrow">${U.svg(icon, 'width="12"')} ${label}</div><div class="row" style="gap:8px;flex-wrap:nowrap">${champIcon(champByIdUI(x.id), 'sm')}<div style="min-width:0"><b>${esc(x.name)}</b><small>${esc(x.why)}</small></div></div></button>` : `<div class="pp-cell empty"><div class="eyebrow">${label}</div><small class="muted">${label.includes('línea') ? 'Aún no se ve tu rival' : 'Aún no hay rivales'}</small></div>`;
+  return `<div class="pp"><div class="pp-h"><b>De tu pool</b><span class="muted small">${pp.size} campeones que juegas${pp.lane ? ' · tu rival: ' + esc(pp.lane.name) : ''}</span></div>
+    <div class="pp-grid">${cell('Contra tu línea', 'sword', pp.vsLane)}${cell('Contra su equipo', 'users', pp.vsTeam)}${cell('Lo mejor de ambos', 'spark', pp.both)}</div></div>`;
+}
 function botLine(r) {
   const b = r && r.bot; if (!b) return '';
   const other = b.role === 'BOTTOM' ? 'support' : 'ADC';
@@ -160,7 +167,8 @@ function paintNow(r) {
   }
   const warn = cs && cs.poolWarn && cs.myChampion && !(cs.myPick && cs.myPick.done) ? `<div class="banner warn pool-warn">${U.svg('warn')}<div style="flex:1"><b>Ojo con ${esc(cs.myChampion.name)}:</b> llevas ${cs.poolWarn.wins}-${cs.poolWarn.games - cs.poolWarn.wins} con él (${Math.round(cs.poolWarn.wr * 100)}%).${cs.poolWarn.alts.length ? ' De tu pool te va mejor: ' + cs.poolWarn.alts.map(a => `<button class="alt" data-alt="${a.id}" data-kind="pick">${champIcon(a, 'xs')}${esc(a.name)}</button>`).join('') : ''}</div></div>` : '';
   const goal = cs && cs.goal ? goalChip(cs.goal) : '';
-  el.innerHTML = `<div class="eyebrow">${eyebrow}</div><h2 style="margin:0 0 6px">${title}</h2>${warn}${body}${botLine(r)}${goal ? '<div style="margin-top:12px">' + goal + '</div>' : ''}`;
+  const pp = !(cs && cs.myPick && cs.myPick.done) ? poolPicksHtml(r.poolPicks) : '';
+  el.innerHTML = `<div class="eyebrow">${eyebrow}</div><h2 style="margin:0 0 6px">${title}</h2>${warn}${body}${pp}${botLine(r)}${goal ? '<div style="margin-top:12px">' + goal + '</div>' : ''}`;
   if (st._dLane && cs && cs.myPick && cs.myPick.done) { const d = $('#dLane'); if (d) d.innerHTML = laneHtml(st._dLane, { compact: true }); }
   $$('[data-bpk]', el).forEach(b => b.onclick = () => { if (inCS()) csHover('pick', b.dataset.bpk, b); else openBuild(b.dataset.bpk); });
   $$('[data-copysyn]', el).forEach(b => b.onclick = () => copySyn(r, b));

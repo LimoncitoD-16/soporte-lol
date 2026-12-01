@@ -130,3 +130,6 @@ body.mini .ct-badge { display: none !important; }
 .ov-lv { line-height: 1.35; } .ov-lv.good { color: #86efac; } .ov-lv.bad { color: #fca5a5; }
 .ov-tips { margin: 0 0 4px; padding-left: 16px; font-size: 11.5px; line-height: 1.4; }
 .ov-tips li { margin: 2px 0; }
+
+.ov-pp { display: flex; gap: 7px; align-items: center; margin: 4px 0; font-size: 12px; line-height: 1.3; }
+.ov-pp .icon, .ov-pp img { width: 26px; height: 26px; flex: none; }

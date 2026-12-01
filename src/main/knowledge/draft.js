@@ -120,6 +120,10 @@ function suggest(dd, { role, pro = null, me = null, partner = null, allies = [],
     picks.push({ fav: favSet.has(c.id), id: c.id, key: c.key, name: c.name, image: c.image.full, score: Math.round(score * 10) / 10, pros: [...new Set(pros)].slice(0, 3), cons: [...new Set(cons)].slice(0, 2), tags: [...new Set(tags)].slice(0, 3), vsLane, cls: CLASS_ES[cls(c)], dmg, duo, why: pros.slice(0, 4) });
   }
   picks.sort((a, b) => b.score - a.score);
+
+  // ---- Tu pool: el mejor contra tu línea, contra su equipo y para ambas ----
+  const poolPicks = poolBest(all, { role, lane, E, taken, pool, favSet });
+
   const top = picks[0] ? picks[0].score : 1; const base = picks.length ? picks[Math.min(picks.length - 1, 9)].score : 0;
   picks.forEach((x, i) => {
     const rel = top > base ? (x.score - base) / (top - base) : 1;
@@ -183,7 +187,52 @@ function suggest(dd, { role, pro = null, me = null, partner = null, allies = [],
     if (!partner) bot.duos = SY.topDuos(dd, takenAll, 3);
     if (me && partner) { const r = role === 'BOTTOM' ? SY.pair(me.id, partner.id) : SY.pair(partner.id, me.id); bot.current = { me: me.name, score: r.score, reason: r.reason }; }
   }
-  return { bot, picks: picks.slice(0, 10), bans: banList.slice(0, 6), comp, needs, lane: lane ? { id: lane.id, name: lane.name } : null, protect: reference.map(c => ({ id: c.id, name: c.name })) };
+  return { poolPicks, bot, picks: picks.slice(0, 10), bans: banList.slice(0, 6), comp, needs, lane: lane ? { id: lane.id, name: lane.name } : null, protect: reference.map(c => ({ id: c.id, name: c.name })) };
+}
+
+// Para cada campeón de TU pool (lo que juegas, tu maestría o tus favoritos) calcula:
+//  - vs línea: ventaja contra tu rival directo (counters conocidos + clase + rango)
+//  - vs equipo: qué tan bien le va contra los 5 rivales (clases, tanques, fragilidad)
+//  - ambas: las dos cosas juntas + qué tan bien lo juegas
+function poolBest(all, { role, lane, E, taken, pool, favSet }) {
+  const mine = all.filter(c => !taken.has(c.id) && C.rolesOf(c).includes(role) && ((pool[c.key] && (pool[c.key].games >= 1 || pool[c.key].mastery >= 20000)) || favSet.has(c.id)));
+  if (!mine.length || (!lane && !E.length)) return null;
+  const frontE = E.filter(e => C.isFrontline(e)).length;
+  const rows = mine.map(c => {
+    const p = pool[c.key] || {};
+    const comfort = (p.games ? Math.min(2, p.games * 0.25) + (p.games >= 3 ? (p.wins / p.games - 0.5) * 3 : 0) : 0) + Math.min(1, (p.mastery || 0) / 60000) + (favSet.has(c.id) ? 0.5 : 0);
+    // vs línea
+    let ls = null; let lr = '';
+    if (lane) {
+      ls = matchup(c, lane) * 1.2;
+      if (K.beats(c.id, lane.id)) { ls += 3; lr = 'Suele ganarle a ' + lane.name + ' en línea'; }
+      if (K.beats(lane.id, c.id)) { ls -= 3; lr = lr || lane.name + ' le suele ganar'; }
+      if (C.isRanged(c) && !C.isRanged(lane) && role !== 'UTILITY') { ls += 0.8; lr = lr || 'Su rango castiga a ' + lane.name + ' (cuerpo a cuerpo)'; }
+      if (!lr) lr = matchup(c, lane) > 0 ? `Ventaja de clase: ${CLASS_ES[cls(c)]} contra ${CLASS_ES[cls(lane)]}` : matchup(c, lane) < 0 ? 'Línea difícil por clase, pero lo dominas' : 'Línea pareja';
+    }
+    // vs equipo
+    let ts = null; let tr = '';
+    if (E.length) {
+      ts = 0; const good = []; const bad = [];
+      for (const e of E) { let v = matchup(c, e); if (K.beats(c.id, e.id)) v += 1.5; if (K.beats(e.id, c.id)) v -= 1.5; ts += v; if (v >= 1) good.push(e.name); else if (v <= -1) bad.push(e.name); }
+      ts = ts / Math.max(1, E.length) * 3;
+      if (frontE >= 2 && (cls(c) === 'Marksman' || C.has('scaling', c))) { ts += 1; good.unshift(frontE + ' tanques'); }
+      if (E.length >= 3 && frontE <= 1 && ['Assassin', 'Mage'].includes(cls(c))) { ts += 1; good.unshift('un equipo frágil'); }
+      tr = good.length ? 'Bueno contra ' + [...new Set(good)].slice(0, 3).join(', ') : bad.length ? 'Sin ventajas claras; cuidado con ' + bad.slice(0, 2).join(' y ') : 'Neutral contra su composición';
+    }
+    const both = (ls == null ? 0 : ls) + (ts == null ? 0 : ts) + comfort * 1.2;
+    const games = p.games || 0; const wr = games ? Math.round(p.wins / games * 100) : null;
+    return { id: c.id, key: c.key, name: c.name, image: c.image.full, ls, lr, ts, tr, both, comfort, mine: games ? `${games} partidas, ${wr}% ganadas` : p.mastery ? Math.round(p.mastery / 1000) + 'k de maestría' : 'Favorito' };
+  });
+  const best = (k) => rows.filter(r => r[k] != null).sort((a, b) => (b[k] + (k === 'both' ? 0 : b.comfort * 0.1)) - (a[k] + (k === 'both' ? 0 : a.comfort * 0.1)))[0] || null;
+  const pick = (r, why) => r && { id: r.id, key: r.key, name: r.name, image: r.image, why, mine: r.mine };
+  const L = best('ls'); const T = best('ts'); const B = best('both');
+  return {
+    size: mine.length, lane: lane ? { id: lane.id, name: lane.name } : null,
+    vsLane: L ? pick(L, L.lr) : null,
+    vsTeam: T ? pick(T, T.tr) : null,
+    both: B ? pick(B, [B.ls != null && B.ls > 0.5 ? 'gana la línea' : null, B.ts != null && B.ts > 0.5 ? 'bueno contra su equipo' : null, 'lo juegas bien (' + B.mine + ')'].filter(Boolean).join(', ').replace(/^./, m => m.toUpperCase())) : null
+  };
 }
 
 module.exports = { suggest };

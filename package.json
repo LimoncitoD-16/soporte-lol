@@ -1,7 +1,7 @@
 {
   "name": "soporte-lol",
   "productName": "Soporte LoL",
-  "version": "1.9.5",
+  "version": "1.9.6",
   "description": "Asistente y overlay para League of Legends",
   "main": "src/main/main.js",
   "author": "César Sánchez",

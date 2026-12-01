@@ -35,6 +35,7 @@ async function loadBuild() {
     B.data = B.style ? await call('style:build', { champ: B.champ, role: B.role, style: B.style })
       : await call('build:get', { champ: B.champ, role: B.role, enemies: B.useEnemies ? st.draft.enemies.filter(Boolean) : [] });
     buildCard(B.data, $('#bOut'));
+    refreshHero('builds');
   } catch (e) { $('#bOut').innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
   loadPro();
 }
@@ -44,6 +45,7 @@ async function loadPro() {
   if (st.settings.proStats === false) { el.innerHTML = ''; return; }
   let r; try { r = await call('meta:build', { champ: B.champ, role: B.role }); } catch (e) { el.innerHTML = ''; return; }
   B.pro = r.available ? r : null;
+  refreshHero('builds');
   const c = champByIdUI(B.champ);
   if (!r.available) {
     const s = r.status || {}; const p = s.progress;

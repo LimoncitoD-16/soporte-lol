@@ -27,7 +27,10 @@ function fakeImages() {
   const dir = process.env.SOPORTE_LOL_FAKEIMG; if (!dir) return;
   const { session } = require('electron');
   session.defaultSession.protocol.handle('https', (req) => {
-    const u = req.url; let h = 0; for (const ch of u) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const u = req.url;
+    const real = process.env.SOPORTE_LOL_REALIMG;   // imágenes reales guardadas para pruebas
+    if (real) { const m = /\/(splash|loading)\/([^/]+)$/.exec(u) || /\/img\/(champion)\/([^/]+)$/.exec(u); if (m) { const fp = path.join(real, m[1], m[2]); if (fs.existsSync(fp)) return new Response(fs.readFileSync(fp), { headers: { 'content-type': fp.endsWith('.png') ? 'image/png' : 'image/jpeg' } }); } }
+    let h = 0; for (const ch of u) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     const n = h % 8;
     const f = /\/splash\//.test(u) ? `splash${n}.jpg` : /\/loading\//.test(u) ? `loading${n}.jpg` : `sq${n}.png`;
     const type = f.endsWith('.png') ? 'image/png' : 'image/jpeg';

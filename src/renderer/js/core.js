@@ -104,6 +104,7 @@ function buildTabs() {
   nav.insertAdjacentHTML('beforeend', TABS.map(([id, label, icon]) => `<button class="tab" data-tab="${id}">${U.svg(icon)}<span>${label}</span></button>`).join(''));
   nav.addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (b) go(b.dataset.tab); });
   addEventListener('resize', moveSlider);
+  watchScroll();
   // Sub-pestañas (Campeones)
   for (const [group, subs] of Object.entries(SUBTABS)) for (const [v] of subs) {
     const sec = document.querySelector(`.view[data-view="${v}"]`); if (!sec) continue;
@@ -123,6 +124,7 @@ function go(id, instant) {
   $$('.view').forEach(v => v.classList.toggle('active', v.dataset.view === id));
   moveSlider(instant);
   refreshHero(id);
+  { const vv = document.querySelector(`.view[data-view="${id}"]`); document.body.classList.toggle('scrolled', !!vv && vv.scrollTop > 160); }
   if (id === 'perfil') { if (!st.profile) loadProfile(); loadCoach(); }
   if (id === 'draft') runDraft();
   if (id === 'jugadores') renderEnVivo();
@@ -155,20 +157,55 @@ function sc(a) { return (a || '').split('+').map(k => `<kbd>${esc(k.replace('Con
 
 // ------------------- Portadas y fondo -------------------
 const HERO_KEY = {}; const HERO_CHAMP = {};
+// Tarjetas de vidrio de la portada
+const gcard = (label, body, cls = '') => `<div class="gcard ${cls}"><div class="gc-label">${label}</div>${body}</div>`;
+function statGlass(id) {
+  const c = champByIdUI(id); const r = c && st.stats && st.stats.champs.find(x => x.key === c.key); if (!r) return '';
+  return gcard('Tu récord con ' + esc(c.name), `<div class="gc-big ${r.wr >= 0.55 ? 'win' : r.wr < 0.45 ? 'loss' : ''}">${Math.round(r.wr * 100)}<small>% de victorias</small></div><div class="gc-row"><span><b>${r.games}</b> partidas</span><span><b>${r.kda.toFixed(1)}</b> KDA</span><span><b>${r.csMin.toFixed(1)}</b> CS/min</span></div>`);
+}
+function runeGlass(b) {
+  if (!b || !b.runes) return '';
+  return gcard('Runas', `<div class="gc-flex"><img class="gc-key" src="${U.runeImg(b.runes.keystone.icon)}" alt=""><div style="min-width:0"><b>${esc(b.runes.keystone.name)}</b><small>${esc(b.runes.primaryTree.name)} + ${esc(b.runes.secondaryTree.name)}</small></div><div class="gc-trees"><img src="${U.runeImg(b.runes.primaryTree.icon)}" alt=""><img src="${U.runeImg(b.runes.secondaryTree.icon)}" alt=""></div></div>`);
+}
+function itemGlass(b) {
+  if (!b || !b.core) return '';
+  return gcard('Núcleo de objetos', `<div class="gc-items">${b.core.slice(0, 3).map((it, i) => `<img src="${U.itemImg(it.image)}" title="${esc(it.name)}" alt="">${i < 2 ? '<span class="ar">➜</span>' : ''}`).join('')}</div>${b.spells ? `<div class="gc-row" style="margin-top:10px"><span class="gc-spells">${b.spells.map(s => `<img src="${U.spellImg(s.image)}" title="${esc(s.name)}" alt="" style="width:30px;height:30px;border-radius:9px">`).join('')}</span><span style="align-self:center">${b.spells.map(s => esc(s.name)).join(' + ')}</span></div>` : ''}`);
+}
+function proGlass(pro) {
+  if (!pro || !pro.stats) return '';
+  const x = pro.stats;
+  return gcard('Entre los mejores', `<div class="gc-big ${x.winrate >= 53 ? 'win' : x.winrate <= 47 ? 'loss' : ''}">${x.winrate}<small>% de victorias</small></div><div class="gc-row"><span><b>${x.games}</b> partidas de Retador, GM y Maestro</span></div>`);
+}
+function rankGlass(p) {
+  const r = p && p.ranked && (p.ranked.solo || p.ranked.RANKED_SOLO_5x5 || null); if (!r || !r.tier) return '';
+  const tiers = { IRON: 'Hierro', BRONZE: 'Bronce', SILVER: 'Plata', GOLD: 'Oro', PLATINUM: 'Platino', EMERALD: 'Esmeralda', DIAMOND: 'Diamante', MASTER: 'Maestro', GRANDMASTER: 'Gran Maestro', CHALLENGER: 'Retador' };
+  const g = (r.wins || 0) + (r.losses || 0);
+  return gcard('Solo/Dúo', `<div class="gc-big">${esc(tiers[r.tier] || r.tier)} <small>${esc(r.division || '')} · ${r.lp || 0} LP</small></div>${g ? `<div class="gc-row"><span><b>${r.wins}</b>V <b>${r.losses}</b>D</span><span><b>${Math.round(r.wins / g * 100)}%</b> de victorias</span></div>` : ''}`);
+}
+// Al bajar en una página, el arte nítido del fondo se atenúa
+function watchScroll() {
+  let raf = 0;
+  $$('.view').forEach(v => v.addEventListener('scroll', () => { if (raf || v.dataset.view !== current) return; raf = requestAnimationFrame(() => { raf = 0; document.body.classList.toggle('scrolled', v.scrollTop > 160); }); }, { passive: true }));
+}
 function heroFor(v) {
   const l = st.lcu; const dd = U.dd || {}; const lg = st.liveGame; const cs = st.champSelect;
   const myLive = lg && lg.players.find(p => p.isMe);
   switch (v) {
-    case 'inicio': return { tall: true, champ: mainChamp(), eyebrow: 'Asistente para League of Legends', title: l.connected ? `Hola, <em>${esc(l.me.gameName)}</em>` : 'Juega con <em>ventaja de información</em>',
+    case 'inicio': { const mc = champByIdUI(mainChamp()); const hb = st.homeBuild && mc && st.homeBuild.champion.id === mc.id ? st.homeBuild : null; return { tall: true, huge: true, champ: mainChamp(), eyebrow: (l.connected ? 'Hola, ' + esc(l.me.gameName) + ' · ' : '') + 'Tu campeón principal', title: mc ? esc(mc.name) : 'Soporte LoL',
       sub: 'Draft, builds verificadas con el parche, jugadores de tu partida y consejos en vivo. Se conecta solo al cliente: no necesitas API key.',
+      cards: [mc && statGlass(mc.id), hb && runeGlass(hb), hb && itemGlass(hb)],
       actions: `<button class="btn gold" id="hOverlay">${U.svg('eye', 'width="16"')} ${st.overlay.visible ? 'Ocultar overlay' : 'Mostrar overlay'}</button><button class="btn" id="hClick">${U.svg('mouse', 'width="16"')} Clics a través: ${st.overlay.clickThrough ? 'Sí' : 'No'}</button>`,
-      side: homeStatus(), bind: (el) => { const o = $('#hOverlay', el); if (o) o.onclick = () => call('overlay:toggle'); const c = $('#hClick', el); if (c) c.onclick = () => call('overlay:clickthrough'); const r = $('#hRetry', el); if (r) r.onclick = async () => { r.disabled = true; await call('lcu:retry').catch(() => {}); r.disabled = false; }; } };
+      side: homeStatus(), bind: (el) => { const o = $('#hOverlay', el); if (o) o.onclick = () => call('overlay:toggle'); const c = $('#hClick', el); if (c) c.onclick = () => call('overlay:clickthrough'); const r = $('#hRetry', el); if (r) r.onclick = async () => { r.disabled = true; await call('lcu:retry').catch(() => {}); r.disabled = false; }; } }; }
     case 'draft': { const r = st.draft.result; const pick = r && r.picks[0]; return { champ: (cs && cs.myChampion && cs.myChampion.id) || (pick && pick.id) || 'Orianna', eyebrow: cs ? 'En vivo · selección de campeones' : 'Selección de campeones', title: 'Draft', sub: cs ? 'Te digo a quién banear y elegir en cada turno, con un botón para marcarlo en el cliente.' : 'Prueba combinaciones aquí o entra a una partida: el draft se llena solo desde el cliente.' }; }
-    case 'builds': { const c = st.build.champ && champByIdUI(st.build.champ); return { champ: c ? c.id : 'Jayce', eyebrow: c ? (st.build.role ? U.ROLE_NAMES[st.build.role] + ' · ' : '') + 'Parche ' + esc(dd.version || '') : 'Builds y runas', title: c ? esc(c.name) : 'Builds y runas', sub: c ? esc(c.title || '') : 'Runas, hechizos, ítems y habilidades verificados con los datos oficiales del parche. Impórtalos al cliente con un clic.' }; }
-    case 'random': { const c = RND.data && RND.data.champion; return { champ: c ? c.id : 'Bard', eyebrow: 'Randomizer', title: c ? esc(c.name) : 'Deja que el destino elija', sub: c ? 'Tu partida sorpresa: build con sentido para ' + esc(c.name) + '.' : 'Campeón, rol y estilo al azar, pero siempre con una build que tenga sentido.' }; }
+    case 'builds': { const c = st.build.champ && champByIdUI(st.build.champ); const b = c && st.build.data && st.build.data.champion && st.build.data.champion.id === c.id ? st.build.data : null;
+      return { champ: c ? c.id : 'Jayce', huge: !!c, eyebrow: c ? (st.build.role ? U.ROLE_NAMES[st.build.role] + ' · ' : '') + (b && b.archetypeName ? esc(b.archetypeName) + ' · ' : '') + 'Parche ' + esc(dd.version || '') : 'Builds y runas', title: c ? esc(c.name) : 'Builds y runas', sub: c ? esc(c.title || '') : 'Runas, hechizos, ítems y habilidades verificados con los datos oficiales del parche. Impórtalos al cliente con un clic.',
+        cards: b ? [runeGlass(b), itemGlass(b), proGlass(st.build.pro) || statGlass(c.id)] : [],
+        actions: b ? `<button class="btn star ${isFav(c.id, b.role) ? 'on' : ''}" id="hStar">★ ${isFav(c.id, b.role) ? 'En Mis campeones' : 'Agregar a Mis campeones'}</button>${recordTag(c.id)}` : '',
+        bind: (el) => { const sb = $('#hStar', el); if (sb) sb.onclick = async () => { await toggleFav(c.id, b.role); refreshHero('builds'); renderBuilds(); }; } }; }
+    case 'random': { const c = RND.data && RND.data.champion; return { huge: !!c, champ: c ? c.id : 'Bard', eyebrow: 'Randomizer', title: c ? esc(c.name) : 'Deja que el destino elija', sub: c ? 'Tu partida sorpresa: build con sentido para ' + esc(c.name) + '.' : 'Campeón, rol y estilo al azar, pero siempre con una build que tenga sentido.' }; }
     case 'notas': return { champ: 'Karma', eyebrow: 'Campeones', title: 'Notas y checklist', sub: 'Lo que aprendes contra cada campeón aparece solo en el overlay cuando te toca ese rival.' };
     case 'guias': return { champ: 'Ryze', eyebrow: 'Aprende', title: 'Guías', sub: 'Lo básico que más sube tu nivel: oleadas, visión, objetivos, peleas y mentalidad.' };
-    case 'perfil': { const p = st.profile; const m = p && p.mastery && p.mastery[0]; return { champ: m && m.champion ? m.champion.id : mainChamp(), eyebrow: 'Progreso', title: l.connected ? esc(l.me.gameName) : 'Tu progreso', sub: 'Tu historial, LP, objetivo por partida, tu pool ideal y un plan para mejorar tus puntos débiles.' }; }
+    case 'perfil': { const p = st.profile; const m = p && p.mastery && p.mastery[0]; return { champ: m && m.champion ? m.champion.id : mainChamp(), huge: l.connected, cards: [rankGlass(p)], eyebrow: 'Progreso', title: l.connected ? esc(l.me.gameName) : 'Tu progreso', sub: 'Tu historial, LP, objetivo por partida, tu pool ideal y un plan para mejorar tus puntos débiles.' }; }
     case 'jugadores': return { champ: (myLive && myLive.champion && myLive.champion.id) || 'Pyke', eyebrow: lg ? 'En vivo · minuto ' + U.fmtTime(lg.gameTime) : st.scout ? 'Partida cargando' : 'Explorar', title: 'Jugadores', sub: lg || st.scout ? 'Tu partida actual: los 10 jugadores, tu rival de línea, a quién priorizar en peleas, timers y Flash.' : 'Busca a cualquiera por Riot ID. Al entrar a una partida, aquí verás a los 10 jugadores y tu rival de línea.' };
     case 'ajustes': return { champ: 'Heimerdinger', eyebrow: 'Configuración', title: 'Ajustes', sub: 'Atajos, overlay, cuenta, inicio con Windows y actualizaciones.' };
   }
@@ -178,15 +215,13 @@ function refreshHero(v) {
   const el = document.getElementById('h-' + v); if (!el || !st.settings) return;
   const h = heroFor(v); if (!h) return;
   HERO_CHAMP[v] = h.champ;
-  const key = JSON.stringify([h.champ, h.eyebrow, h.title, h.sub, h.actions, h.side, h.tall]);
+  const key = JSON.stringify([h.champ, h.eyebrow, h.title, h.sub, h.actions, h.side, h.tall, h.cards, h.huge]);
   if (HERO_KEY[v] !== key) {
-    const sameArt = HERO_KEY[v] && JSON.parse(HERO_KEY[v])[0] === h.champ;
     HERO_KEY[v] = key;
-    const art = el.querySelector('.ph-art');
-    const artHtml = sameArt && art ? art.outerHTML : `<div class="ph-art"></div>`;
     el.className = 'phero' + (h.tall ? ' tall' : '');
-    el.innerHTML = `${artHtml}<div class="ph-shade"></div><div class="ph-body"><div class="ph-eyebrow">${h.eyebrow}</div><h1 class="ph-title">${h.title}</h1>${h.sub ? `<p class="ph-sub">${h.sub}</p>` : ''}${h.actions ? `<div class="ph-actions">${h.actions}</div>` : ''}</div>${h.side ? `<div class="ph-side">${h.side}</div>` : ''}`;
-    if (!sameArt && h.champ) { const url = U.splash(h.champ); const im = new Image(); im.onload = () => { const a = el.querySelector('.ph-art'); if (a) { a.style.setProperty('--art', `url('${url}')`); a.classList.add('loaded'); } }; im.src = url; }
+    // Diseño "Cristal": el arte del campeón es el fondo de la ventana; aquí van el titular enorme y las tarjetas de vidrio
+    const glass = (h.cards || []).filter(Boolean).join('') + (h.side ? `<div class="gcard gc-status"><div class="gc-label">Estado</div>${h.side}</div>` : '');
+    el.innerHTML = `<div class="ph-body"><div class="ph-eyebrow">${h.eyebrow}</div><h1 class="ph-title ${h.huge ? 'huge' : ''}">${h.title}</h1>${h.sub ? `<p class="ph-sub">${h.sub}</p>` : ''}${h.actions ? `<div class="ph-actions">${h.actions}</div>` : ''}</div><div class="ph-glass">${glass}</div>`;
     if (h.bind) h.bind(el);
   }
   if (v === current) setBackdrop(h.champ);

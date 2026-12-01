@@ -387,6 +387,7 @@ function setupIpc() {
     if (overlayWin && store.get().settings.overlay.clickThrough) overlayWin.setIgnoreMouseEvents(!on, { forward: true }); return true;
   }));
   ipcMain.handle('build:get', safe(async ({ champ, role, enemies }) => svc.buildFor(champ, role, enemies || [])));
+  ipcMain.handle('build:options', safe(async ({ champ, role, enemies }) => svc.buildOptions(champ, role, enemies || [])));
   ipcMain.handle('overlay:setBuild', safe(async ({ champ, role, enemies }) => { svc.setOverlayBuild(champ, role, enemies || []); return svc.S.overlayBuild; }));
   if (process.env.SOPORTE_LOL_DEBUG) ipcMain.handle('debug:fight', safe(async (players) => require('./knowledge/teamfight').analyze(dd.state, players, (p) => p.champion && dd.state.champions[p.champion.id])));
   if (process.env.SOPORTE_LOL_DEBUG) ipcMain.handle('debug:emit', safe(async (name, payload) => broadcast(name, payload)));

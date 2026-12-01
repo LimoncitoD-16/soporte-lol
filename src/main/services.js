@@ -430,6 +430,58 @@ function styleBuild(champId, role, styleKey) {
   const c = champById(champId); if (!c) throw new Error('Campeón no encontrado: ' + champId);
   return styles.styleBuild(dd.state, c, role, styleKey);
 }
+// ------------- Opciones de build (al menos 3 por campeón) -------------
+// 1) Recomendada · 2) Tu build (lo que tú compras con ese campeón, según tu historial)
+// 3) La de los mejores (si ya hay partidas) · 4+) Los estilos que mejor le quedan al campeón
+function myItemsFor(c, role) {
+  const B = builds; const D = dd.state;
+  let games = ownGames().filter(g => String(g.championId) === String(c.key) && (g.items || []).length);
+  const inRole = games.filter(g => g.role === role); if (inRole.length >= 2) games = inRole;
+  if (games.length < 2) return null;
+  const cnt = {}; const boots = {}; const pos = {};
+  for (const g of games) {
+    (g.items || []).forEach((id, i) => {
+      const it = D.items[String(id)]; if (!it) return;
+      if (B.isBoots(it)) boots[id] = (boots[id] || 0) + 1;
+      else if (B.isLegendary(it)) { cnt[id] = (cnt[id] || 0) + 1; pos[id] = (pos[id] || 0) + i; }
+    });
+  }
+  const core = Object.keys(cnt).filter(id => cnt[id] >= 2 || games.length <= 3).sort((a, b) => cnt[b] - cnt[a] || pos[a] / cnt[a] - pos[b] / cnt[b]).slice(0, 5);
+  if (core.length < 2) return null;
+  const boot = Object.keys(boots).sort((a, b) => boots[b] - boots[a])[0];
+  const wins = games.filter(g => g.win).length;
+  return { ids: boot ? [core[0], boot, ...core.slice(1)] : core, games: games.length, wins };
+}
+function buildOptions(champId, role, enemyIds = []) {
+  const c = champById(champId); if (!c) throw new Error('Campeón no encontrado: ' + champId);
+  const r = role || require('./knowledge/champions').rolesOf(c)[0] || 'MIDDLE';
+  const out = [];
+  const rec = buildFor(champId, r, enemyIds);
+  const sig = (b) => (b.core || []).filter(x => !(dd.state.items[String(x.id)] && builds.isBoots(dd.state.items[String(x.id)]))).slice(0, 4).map(x => x.id).sort().join(',');
+  const push = (o) => { if (out.find(x => sig(x.build) === sig(o.build) && sig(o.build))) return; out.push(o); };
+  push({ key: 'rec', name: 'Recomendada', sub: (rec.archetypeName || 'Build base') + ' · verificada en el parche', icon: 'check', build: rec });
+  // Tu build
+  const mine = myItemsFor(c, r);
+  if (mine) {
+    const b = JSON.parse(JSON.stringify(rec));
+    b.core = mine.ids.map(id => builds.itemLite(dd.state, id)).filter(Boolean);
+    b.archetypeName = 'Tu build'; b.tips = [`Los objetos que más compras con ${c.name} en tus últimas ${mine.games} partidas (${Math.round(mine.wins / mine.games * 100)}% ganadas). Las runas y hechizos son los recomendados.`, ...(rec.tips || [])];
+    push({ key: 'tuya', name: 'Tu build', sub: `Tus ${mine.games} partidas · ${Math.round(mine.wins / mine.games * 100)}% ganadas`, icon: 'user', build: b });
+  }
+  // Lo que usan los mejores
+  try {
+    const st = require('./store').get().settings;
+    if (st.proStats !== false) { const p = META.proBuild(c, r); if (p && p.available && p.core && p.core.length) push({ key: 'pro', name: 'De los mejores', sub: `${p.stats.games} partidas de élite · ${p.stats.winrate}% ganadas`, icon: 'star', build: p }); }
+  } catch { /* sin datos de los mejores */ }
+  // Estilos que mejor le quedan
+  for (const k of styles.suggestedStyles(c, r)) {
+    if (out.length >= 5) break;
+    try { const b = styles.styleBuild(dd.state, c, r, k); if (b.fit && b.fit.level === 'bajo') continue; push({ key: 'estilo:' + k, name: b.archetypeName.replace(/^Full /, ''), sub: 'Estilo ' + (b.fit && b.fit.level === 'alto' ? '· le queda muy bien' : '· alternativa'), icon: 'build', build: b }); } catch { /* estilo no disponible */ }
+  }
+  // Siempre al menos 3
+  if (out.length < 3) for (const k of ['poder', 'critico', 'luchador', 'vida', 'aceleracion']) { if (out.length >= 3) break; try { const b = styles.styleBuild(dd.state, c, r, k); if (b.fit.level !== 'bajo') push({ key: 'estilo:' + k, name: b.archetypeName.replace(/^Full /, ''), sub: 'Estilo · alternativa', icon: 'build', build: b }); } catch { /* nada */ } }
+  return out.map(o => ({ ...o, preview: { items: (o.build.core || []).slice(0, 4), keystone: o.build.runes && o.build.runes.keystone } }));
+}
 function randomRoll(opts) { return styles.randomRoll(dd.state, opts || {}); }
 
 // ------------- Importar al cliente (un clic) -------------
@@ -935,6 +987,7 @@ async function laneFor({ me, opp }) {
 
 function setAutoImport(v) { S.autoImport = !!v; }
 module.exports = {
+  buildOptions,
   goalsInfo, newGoal, idealPool, laneFor, getLane: () => S.lane || null,
   setAutoImport, champStats, champGuide, recordHistory, progress, postGameSummary, matchupNotes, saveMatchupNotes, refreshActiveNotes, styleBuild, randomRoll, importRunes, importSpells, importItems, STYLE_LIST: styles.STYLE_LIST,
   S, onEmit, pollLcu, pollLive, champSelectHover, setSpells, proBuildFor, metaStatus: () => META.status(), metaRefresh: () => { META.refresh(true); return META.status(); }, lpSummary, snapshotLP, timelineFor, muteTiltToday, speak, addTimer, removeTimer, clearTimers, buildFor, setOverlayBuild, draftSuggest,

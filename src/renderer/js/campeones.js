@@ -14,30 +14,56 @@ function renderBuilds() {
     </div>
     <div style="margin-top:12px">${favRow(B.role || 'MIDDLE', 'builds')}</div>
     <hr class="sep">
-    <div class="eyebrow">¿Cómo te lo quieres llevar?</div>
+    <div class="eyebrow">¿Otro estilo? Arma la build completa de un solo tipo</div>
     <div class="chips" style="margin-top:6px">
       <button class="chip ${!B.style ? 'on' : ''}" data-style="">${U.svg('check')} Recomendada</button>
       ${styles.map(x => `<button class="chip ${B.style === x.key ? 'on' : ''}" data-style="${x.key}" title="${esc(x.desc)}">${U.svg(x.icon)} Full ${esc(x.name)}</button>`).join('')}
     </div>
   </div>
+  <div id="bOpts" style="margin-top:16px">${c && !B.style ? optsHtml(B) : ''}</div>
   <div id="proOut" style="margin-top:16px"></div>
   <div id="bOut" style="margin-top:16px">${c ? '<div class="skeleton" style="height:200px"></div>' : `<div class="card empty-state">${U.svg('build')}<div>Elige un campeón para ver runas, hechizos y orden de compra.</div></div>`}</div>`;
-  $('#bPick').onclick = () => openPicker('Campeón para la build', (id) => { if (!id) return; B.champ = id; const ch = champByIdUI(id); if (!B.role || !ch.roles.includes(B.role)) B.role = ch.roles[0] || 'MIDDLE'; renderBuilds(); loadBuild(); }, B.role, false);
-  $$('[data-brole]', el).forEach(b => b.onclick = () => { B.role = b.dataset.brole; renderBuilds(); loadBuild(); });
+  $('#bPick').onclick = () => openPicker('Campeón para la build', (id) => { if (!id) return; B.champ = id; B.opt = null; B.options = null; const ch = champByIdUI(id); if (!B.role || !ch.roles.includes(B.role)) B.role = ch.roles[0] || 'MIDDLE'; renderBuilds(); loadBuild(); }, B.role, false);
+  $$('[data-brole]', el).forEach(b => b.onclick = () => { B.role = b.dataset.brole; B.opt = null; B.options = null; renderBuilds(); loadBuild(); });
   $$('[data-style]', el).forEach(b => b.onclick = () => { B.style = b.dataset.style || null; renderBuilds(); loadBuild(); });
-  bindFavRow(el, B.role || 'MIDDLE', (id) => { if (id) { B.champ = id; renderBuilds(); loadBuild(); } else renderBuilds(); });
+  bindFavRow(el, B.role || 'MIDDLE', (id) => { if (id) { B.champ = id; B.opt = null; B.options = null; renderBuilds(); loadBuild(); } else renderBuilds(); });
   $('#bEnem').onchange = (e) => { B.useEnemies = e.target.checked; loadBuild(); };
   if (B.data && c) buildCard(B.data, $('#bOut'));
+  bindOpts();
 }
 async function loadBuild() {
   const B = st.build; if (!B.champ) return;
+  const forKey = B.champ + ':' + B.role; if (B._optFor !== forKey) { B._optFor = forKey; B.opt = null; }
   try {
-    B.data = B.style ? await call('style:build', { champ: B.champ, role: B.role, style: B.style })
-      : await call('build:get', { champ: B.champ, role: B.role, enemies: B.useEnemies ? st.draft.enemies.filter(Boolean) : [] });
+    if (B.style) { B.data = await call('style:build', { champ: B.champ, role: B.role, style: B.style }); B.options = null; }
+    else {
+      // Varias opciones de build: recomendada, la tuya, la de los mejores y los estilos que mejor le quedan
+      B.options = await call('build:options', { champ: B.champ, role: B.role, enemies: B.useEnemies ? st.draft.enemies.filter(Boolean) : [] });
+      const pick = B.options.find(o => o.key === B.opt) || B.options[0];
+      B.opt = pick.key; B.data = pick.build;
+    }
+    const oo = $('#bOpts'); if (oo) oo.innerHTML = B.style ? '' : optsHtml(B); bindOpts();
     buildCard(B.data, $('#bOut'));
     refreshHero('builds');
   } catch (e) { $('#bOut').innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
   loadPro();
+}
+function optsHtml(B) {
+  if (!B.options) return '<div class="skeleton" style="height:118px;border-radius:18px"></div>';
+  return `<div class="sect-title" style="margin-top:6px"><h2>Opciones de build</h2><span>${B.options.length} formas de jugar a ${esc(B.options[0].build.champion.name)} · elige la que te guste</span></div>
+  <div class="bopts">${B.options.map(o => `<button class="bopt ${B.opt === o.key ? 'on' : ''}" data-bopt="${esc(o.key)}">
+    <div class="row between" style="gap:8px"><b>${esc(o.name)}</b>${o.preview.keystone ? `<img class="bo-key" src="${U.runeImg(o.preview.keystone.icon)}" title="${esc(o.preview.keystone.name)}" alt="">` : ''}</div>
+    <small>${esc(o.sub)}</small>
+    <div class="bo-items">${o.preview.items.map(it => `<img src="${U.itemImg(it.image)}" title="${esc(it.name)}" alt="">`).join('')}</div></button>`).join('')}</div>`;
+}
+function bindOpts() {
+  const B = st.build;
+  $$('[data-bopt]').forEach(b => b.onclick = () => {
+    const o = (B.options || []).find(x => x.key === b.dataset.bopt); if (!o) return;
+    B.opt = o.key; B.data = o.build;
+    $$('[data-bopt]').forEach(x => x.classList.toggle('on', x.dataset.bopt === o.key));
+    buildCard(B.data, $('#bOut')); refreshHero('builds');
+  });
 }
 // ---- Lo que usan los mejores (estadísticas reales sin API key) ----
 async function loadPro() {
@@ -69,7 +95,7 @@ async function loadPro() {
       <div style="grid-column:span 2"><div class="muted small" style="margin-bottom:6px">Ítems que más completan</div><div class="grid g2" style="gap:6px">${x.items.map(i => `<div class="prow"><img class="icon sm" src="${U.itemImg(i.image)}"><span class="ellipsis">${esc(i.name)}</span>${bar(i.usage)}<b>${i.usage}%</b><span class="${wrc(i.winrate)} small">${i.winrate}% V</span></div>`).join('')}</div>
         <div class="row small" style="margin-top:10px">${x.spells.map(sp => `<span class="row" style="gap:4px">${sp.ids.map(id => U.dd.spells[id] ? `<img class="icon xs" style="width:22px;height:22px" src="${U.spellImg(U.dd.spells[id].image)}">` : '').join('')} ${sp.usage}% · ${sp.winrate}% V</span>`).join('<span class="muted">·</span>')}</div></div>
     </div></div>`;
-  $('#proUse').onclick = () => { st.build.data = r; buildCard(r, $('#bOut')); U.toast('Mostrando la build de los mejores. Puedes importarla abajo.'); $('#bOut').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  $('#proUse').onclick = () => { st.build.data = r; st.build.opt = 'pro'; $$('[data-bopt]').forEach(x => x.classList.toggle('on', x.dataset.bopt === 'pro')); buildCard(r, $('#bOut')); refreshHero('builds'); U.toast('Mostrando la build de los mejores. Puedes importarla abajo.'); $('#bOut').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 }
 function itemStep(it, n) { return `<div class="item-step" title="${esc(it.name)} — ${esc(it.plaintext || '')} (${it.gold} de oro)">${n ? `<span class="n">${n}</span>` : ''}<img src="${U.itemImg(it.image)}" alt=""><small>${esc(it.name)}</small></div>`; }
 function runeLine(r, key) { return `<div class="rune-line"><img class="icon rune ${key ? 'key' : ''}" src="${U.runeImg(r.icon)}" alt=""><div><b>${esc(r.name)}</b><small>${esc(stripTags(r.shortDesc || ''))}</small></div></div>`; }

@@ -48,6 +48,14 @@ const STYLES = {
     runes: { melee: [8400, 8439, 8401, 8444, 8242, 8300, 8304, 8345], ranged: [8400, 8439, 8401, 8444, 8242, 8300, 8304, 8345] },
     wants: 'ANY'
   },
+  al_golpear: {
+    name: 'Al golpear (on-hit)', icon: 'sword', desc: 'Efectos al golpear: cada ataque aplica daño extra (Teemo, Kayle, Kog\'Maw, Varus, Vayne…). Sin depender del crítico.',
+    items: [3153, 3124, 3091, 3087, 3302, 6672, 3115, 3085], apItems: [3115, 3087, 3124, 3091, 4633, 6653, 3089], force: true,
+    tags: ['OnHit', 'AttackSpeed'], exclude: ['ArmorPenetration'],
+    boots: [3006, 3020, 3111], shards: [5005, 5008, 5001],
+    runes: { melee: [8000, 8008, 9111, 9104, 8299, 8100, 8139, 8135], ranged: [8000, 8008, 9101, 9104, 8299, 8100, 8139, 8135] },
+    wants: 'ANY'
+  },
   luchador: {
     name: 'Luchador (daño + vida)', icon: 'sword', desc: 'Daño físico con vida para peleas largas.',
     items: [6610, 3071, 3053, 6333, 3078, 3161, 3748, 6631, 3074], tags: ['Damage', 'Health', 'AbilityHaste'], exclude: ['CriticalStrike', 'SpellDamage', 'ArmorPenetration'],
@@ -107,7 +115,7 @@ function pickItems(dd, st, champ, n = 5, key = '') {
   const push = (id) => { const it = dd.items[String(id)]; if (!it || names.has(it.name) || out.length >= n) return; names.add(it.name); out.push(Number(id)); };
   // nada de mezclar daño físico y mágico (salvo estilos de tanque, que no llevan ninguno)
   const excl = st.exclude.concat(dmg === 'AP' ? ['Damage', 'CriticalStrike', 'ArmorPenetration', 'LifeSteal'] : ['SpellDamage', 'MagicPenetration']);
-  pref.filter(id => B.validItem(dd, id) && B.isLegendary(dd.items[String(id)]) && !(dd.items[String(id)].tags || []).some(x => excl.includes(x) && !st.items.concat(st.apItems || []).includes(id) || (dmg !== 'AP' && x === 'SpellDamage') || (dmg === 'AP' && x === 'CriticalStrike'))).forEach(push);
+  pref.filter(id => B.validItem(dd, id) && B.isLegendary(dd.items[String(id)]) && (st.force || !(dd.items[String(id)].tags || []).some(x => excl.includes(x) && !st.items.concat(st.apItems || []).includes(id) || (dmg !== 'AP' && x === 'SpellDamage') || (dmg === 'AP' && x === 'CriticalStrike')))).forEach(push);
   if (out.length < n) {
     const scored = [];
     for (const [id, it] of Object.entries(dd.items)) {
@@ -125,6 +133,23 @@ function pickItems(dd, st, champ, n = 5, key = '') {
   return out;
 }
 
+// Qué estilos le quedan mejor a un campeón (para ofrecer opciones de build además de la recomendada)
+const ON_HIT = new Set('Teemo Kayle KogMaw Varus Vayne Kalista Gwen Kaisa Jax MasterYi Belveth Twitch Kindred Ashe Azir Nilah Shaco Yi Sivir Corki'.split(' '));
+function suggestedStyles(champ, role) {
+  const t = champ.tags || []; const dmg = C.damageType(champ); const sc = {};
+  const add = (k, v) => { sc[k] = (sc[k] || 0) + v; };
+  const LV = { alto: 3, medio: 1.5, bajo: -5 };
+  for (const k of Object.keys(STYLES)) add(k, LV[fit(champ, k).level] || 0);
+  if (ON_HIT.has(champ.id)) add('al_golpear', 4);
+  if (t.includes('Marksman')) { add('critico', 3); add('al_golpear', 1.2); add('letalidad', 0.5); }
+  if (t.includes('Mage') || dmg === 'AP') { add('poder', 3); add('aceleracion', 1.2); }
+  if (t.includes('Assassin')) { if (dmg === 'AP') add('poder', 2); else add('letalidad', 3); }
+  if (t.includes('Fighter')) { add('luchador', 3); add('vida', 0.6); add('aceleracion', 0.6); }
+  if (t.includes('Tank')) { add('vida', 3); add('resistencias', 2); }
+  if (t.includes('Support') || role === 'UTILITY') { add('encantador', t.includes('Tank') ? 0 : 2.5); }
+  for (const k of ['movimiento', 'robo_vida']) add(k, -2);
+  return Object.entries(sc).filter(([, v]) => v > 2).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+}
 function styleBuild(dd, champ, role, styleKey) {
   const st = STYLES[styleKey]; if (!st) throw new Error('Estilo desconocido');
   const r = role || C.rolesOf(champ)[0] || 'MIDDLE';
@@ -196,4 +221,4 @@ function randomRoll(dd, { champ: lockChamp, role: lockRole, playable = true } = 
 }
 
 const STYLE_LIST = Object.entries(STYLES).map(([k, v]) => ({ key: k, name: v.name, icon: v.icon, desc: v.desc }));
-module.exports = { styleBuild, randomRoll, STYLE_LIST, STYLES, fit };
+module.exports = { styleBuild, randomRoll, STYLE_LIST, STYLES, fit, suggestedStyles };

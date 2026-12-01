@@ -1,13 +1,17 @@
 /* Inicio */
 // ------------------- Inicio -------------------
+// Tu campeón principal: el que más juegas según tu historial; si aún no hay partidas,
+// tu primer campeón de "Mis campeones" o el de más maestría. Si no hay nada, ninguno.
 function mainChamp() {
+  const top = st.stats && st.stats.champs && st.stats.champs.filter(c => c.games >= 2).sort((a, b) => b.games - a.games || b.wr - a.wr)[0];
+  if (top) { const c = champByKeyUI(top.key); if (c) return c.id; }
   const favs = st.settings && st.settings.favorites || {};
-  const role = st.draft.role;
-  const f = (favs[role] || [])[0] || Object.values(favs).flat()[0];
+  const f = (favs[st.draft.role] || [])[0] || Object.values(favs).flat()[0];
   if (f) return f;
   const m = st.profile && st.profile.mastery && st.profile.mastery[0];
-  return m && m.champion ? m.champion.id : 'Ahri';
+  return m && m.champion ? m.champion.id : null;
 }
+function statRoleOf(id) { const c = champByIdUI(id); const r = c && st.stats && st.stats.champs.find(x => x.key === c.key); return r && r.role || null; }
 function favRoleOf(id) { const favs = (st.settings && st.settings.favorites) || {}; return Object.keys(favs).find(r => (favs[r] || []).includes(id)) || null; }
 function homeStatus() {
   const l = st.lcu; const dd = U.dd || {};
@@ -25,7 +29,7 @@ function renderHome() {
   refreshHero('inicio');
   // Runas y objetos del campeón principal para las tarjetas de vidrio de la portada
   const mcId = mainChamp();
-  if (!st.homeBuild || st.homeBuild.champion.id !== mcId) { if (st._hbFor !== mcId) { st._hbFor = mcId; const mc = champByIdUI(mcId); call('build:get', { champ: mcId, role: (favRoleOf(mcId)) || (mc && mc.roles[0]) || null, enemies: [] }).then(b => { st.homeBuild = b; refreshHero('inicio'); }).catch(() => {}); } }
+  if (mcId && (!st.homeBuild || st.homeBuild.champion.id !== mcId)) { if (st._hbFor !== mcId) { st._hbFor = mcId; const mc = champByIdUI(mcId); call('build:get', { champ: mcId, role: statRoleOf(mcId) || favRoleOf(mcId) || (mc && mc.roles[0]) || null, enemies: [] }).then(b => { st.homeBuild = b; refreshHero('inicio'); }).catch(() => {}); } }
   const favList = []; for (const r of ROLES) for (const id of favsOf(r)) { const c = champByIdUI(id); if (c) favList.push([c, r]); }
   el.innerHTML = `${st.scout ? `<div class="card fade-in" style="margin-bottom:16px"><div class="row between"><div><div class="eyebrow">Partida cargando</div><b>Ya revisé a tus aliados y rivales: rango, fortalezas y debilidades</b></div><button class="btn gold" data-go="jugadores">Ver jugadores</button></div></div>` : ''}
   ${st.update && st.update.available ? `<div class="banner info upd" style="margin-bottom:16px">${U.svg('refresh')}<div style="flex:1"><b>Versión ${esc(st.update.available.version)} disponible</b> (tienes la ${esc(st.update.current)}). ${st.update.available.source === 'github' ? 'Se descargará de internet.' : 'Encontrada en la carpeta de la app.'}</div><button class="btn gold sm" id="updBtn">Actualizar ahora</button></div>` : ''}

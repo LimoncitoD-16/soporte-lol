@@ -150,4 +150,29 @@ const api = {
   }
 };
 
-module.exports = { connect, status, request, api, setLeaguePath, parseLockfile };
+// ---- Eventos en tiempo real (WebSocket del cliente) ----
+// El cliente avisa al instante cuando alguien elige, banea o cambia de campeón; así no hay que esperar al sondeo.
+let ws = null; let wsKey = null; let wsTimer = null; const wsSubs = {};
+function onEvent(uri, fn) { wsSubs[uri] = fn; }
+function ensureSocket() {
+  if (!creds) return;
+  const key = creds.port + ':' + creds.password;
+  if (ws && wsKey === key && (ws.readyState === 0 || ws.readyState === 1)) return;
+  try { if (ws) ws.terminate(); } catch { /* nada */ }
+  wsKey = key;
+  try {
+    const WebSocket = require('ws');
+    ws = new WebSocket(`wss://127.0.0.1:${creds.port}/`, 'wamp', { rejectUnauthorized: false, headers: { Authorization: 'Basic ' + Buffer.from('riot:' + creds.password).toString('base64') } });
+    ws.on('open', () => { for (const ev of ['OnJsonApiEvent_lol-champ-select_v1_session', 'OnJsonApiEvent_lol-gameflow_v1_gameflow-phase']) ws.send(JSON.stringify([5, ev])); });
+    ws.on('message', (buf) => {
+      let m; try { m = JSON.parse(buf.toString()); } catch { return; }
+      if (!Array.isArray(m) || m[0] !== 8 || !m[2]) return;
+      const fn = wsSubs[m[2].uri]; if (fn) { try { fn(m[2].data, m[2].eventType); } catch { /* nada */ } }
+    });
+    ws.on('close', () => { ws = null; clearTimeout(wsTimer); wsTimer = setTimeout(ensureSocket, 3000); });
+    ws.on('error', () => { /* se reintenta al cerrar */ });
+  } catch { ws = null; }
+}
+function socketOk() { return !!(ws && ws.readyState === 1); }
+
+module.exports = { connect, status, request, api, setLeaguePath, parseLockfile, onEvent, ensureSocket, socketOk };

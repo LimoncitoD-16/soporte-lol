@@ -250,7 +250,7 @@ function refreshDraft() {
     const pm = pr && cs.myTeam.find(p => !p.isMe && p.role === pr && p.champion);
     try { O.draft = await call('draft:suggest', { role, me: meC, partner: pm ? pm.champion.id : null, allies, enemies, bans }); } catch { O.draft = null; }
     render();
-  }, 300);
+  }, 80);
 }
 const REM_ICON = { vision: '👁', objetivo: '⏱', oro: '💰', nivel: '★', item: '⚔' };
 function showReminder(r) {

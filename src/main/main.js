@@ -517,7 +517,7 @@ app.whenReady().then(async () => {
   setInterval(async () => { const before = dd.state.version; await dd.refresh(store.get().settings.lang); if (dd.state.version !== before || Date.now() - dd.state.loadedAt < 5000) broadcast('dd', dd.clientData()); }, 6 * 3600 * 1000);
 
   // Bucles de detección (cliente y partida)
-  const lcuLoop = async () => { await svc.pollLcu(); setTimeout(lcuLoop, svc.S.lcu.phase === 'ChampSelect' ? 1500 : 3000); };
+  const lcuLoop = async () => { await svc.pollLcu(); setTimeout(lcuLoop, svc.S.lcu.phase === 'ChampSelect' ? 1000 : 3000); };
   const liveLoop = async () => { await svc.pollLive(store.get().settings).catch(() => {}); setTimeout(liveLoop, svc.S.liveGame ? 2000 : 4000); };
   setTimeout(lcuLoop, 800); setTimeout(liveLoop, 1500);
 });

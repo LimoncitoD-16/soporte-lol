@@ -94,7 +94,7 @@ function runDraft() {
       const r = await call('draft:suggest', { role: D.role, me: D.me, partner: pm ? pm.champion.id : null, allies, enemies: D.enemies.filter(Boolean), bans: D.bans });
       D.result = r; paintDraft(r); renderHome();
     } catch (e) { const p = $('#dPicks'); if (p) p.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
-  }, 200);
+  }, 60);
 }
 async function csHover(type, id, btn) {
   const old = btn ? btn.innerHTML : '';

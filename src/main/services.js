@@ -52,7 +52,21 @@ function champFromLiveName(p) {
 const lite = (c) => c ? { id: c.id, key: c.key, name: c.name, image: c.image.full } : null;
 
 // ------------- Bucle del cliente LCU -------------
+// Eventos instantáneos del cliente: cada pick, ban o cambio de campeón se procesa al momento.
+let _csBusy = false; let _csNext = null;
+async function onCsEvent(data, type) {
+  if (type === 'Delete' || !data) return;
+  if (_csBusy) { _csNext = data; return; }
+  _csBusy = true;
+  try { S.lcu.phase = 'ChampSelect'; await readChampSelect(data); } catch { /* el sondeo lo vuelve a intentar */ }
+  _csBusy = false;
+  if (_csNext) { const d = _csNext; _csNext = null; onCsEvent(d, 'Update'); }
+}
+lcu.onEvent('/lol-champ-select/v1/session', onCsEvent);
+lcu.onEvent('/lol-gameflow/v1/gameflow-phase', () => { pollLcu().catch(() => {}); });
+
 async function pollLcu() {
+  if (S._polling) return; S._polling = true;
   try {
     const st = lcu.status();
     if (!st.connected) await lcu.connect();
@@ -61,6 +75,7 @@ async function pollLcu() {
     const changed = !S.lcu.connected || S.lcu.phase !== phase;
     if (S.lcu.connected && ['InProgress', 'Reconnect'].includes(S.lcu.phase) && ['WaitingForStats', 'PreEndOfGame', 'EndOfGame', 'Lobby', 'None'].includes(phase)) setTimeout(() => postGameSummary(0), 4000);
     S.lcu = { connected: true, error: null, phase, me: { gameName: me.gameName, tagLine: me.tagLine, puuid: me.puuid, level: me.summonerLevel, iconId: me.profileIconId, summonerId: me.summonerId } };
+    lcu.ensureSocket();
     if (phase === 'ChampSelect') await readChampSelect();
     else if (S.champSelect && phase !== 'ChampSelect') { S.champSelect = null; changed && emit('champSelect', null); }
     if (['GameStart', 'InProgress'].includes(phase) && !S.scout && !S._scoutBusy) { S._scoutBusy = true; lcu.api.gameflowSession().then(startScout).catch((e) => require('./log').log('Explorador de partida falló:', e.message)).finally(() => { S._scoutBusy = false; }); }
@@ -73,10 +88,11 @@ async function pollLcu() {
     S.lcu = { connected: false, error: lcu.status().error || e.message, phase: 'None', me: null };
     if (was || !S._emittedOff) { emit('lcu', S.lcu); S._emittedOff = true; }
   }
+  finally { S._polling = false; }
 }
 
-async function readChampSelect() {
-  const s = await lcu.api.champSelect();
+async function readChampSelect(session) {
+  const s = session || await lcu.api.champSelect();
   if (!s) return;
   const pickId = (p) => p.championId || p.championPickIntent || 0;
   const myTeam = (s.myTeam || []).map(p => ({ cellId: p.cellId, champion: lite(champByKey(pickId(p))), locked: !!p.championId, role: p.assignedPosition ? p.assignedPosition.toUpperCase() : '', puuid: p.puuid, name: p.gameName ? p.gameName + '#' + p.tagLine : '', isMe: p.cellId === s.localPlayerCellId }));

@@ -1,5 +1,6 @@
 // Soporte LoL — proceso principal (ventanas, overlay, bandeja, atajos globales, IPC)
 const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, shell, Notification } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const store = require('./store');
 const dd = require('./ddragon');
@@ -97,7 +98,7 @@ function showMain() { if (!mainWin) createMain(); mainWin.show(); if (mainWin.is
 // ---------------- Pantalla de carga (estilo Itero) ----------------
 // Una capa transparente que aparece SOLO mientras ves la pantalla de carga, con el rango, winrate,
 // fortalezas y debilidades de los 10 jugadores. Se quita sola cuando empieza la partida.
-let loadWin = null; let loadShownFor = null; let loadDoneFor = null; let loadTimer = null; let loadHidOverlay = false;
+let loadCapturedFor = null; let loadWin = null; let loadShownFor = null; let loadDoneFor = null; let loadTimer = null; let loadHidOverlay = false;
 function createLoadWin() {
   const d = screen.getPrimaryDisplay().bounds;
   loadWin = new BrowserWindow({
@@ -113,6 +114,29 @@ function createLoadWin() {
   loadWin.on('closed', () => { loadWin = null; });
   if (process.env.SOPORTE_LOL_DEBUG) require('./debug').attach(loadWin, 'carga');
 }
+// Captura de pantalla de la pantalla de carga (para revisar que los recuadros caigan sobre las tarjetas).
+// Se guardan en la carpeta de datos de la app → capturas (solo las últimas 3 partidas).
+async function captureScreen(tag) {
+  try {
+    const { desktopCapturer } = require('electron');
+    const d = screen.getPrimaryDisplay();
+    const size = { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
+    const srcs = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+    const src = srcs.find(x => String(x.display_id) === String(d.id)) || srcs[0];
+    if (!src || src.thumbnail.isEmpty()) return null;
+    const dir = path.join(app.getPath('userData'), 'capturas'); fs.mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const file = path.join(dir, `carga-${stamp}-${tag}.jpg`);
+    fs.writeFileSync(file, src.thumbnail.toJPEG(88));
+    const all = fs.readdirSync(dir).filter(f => f.startsWith('carga-')).sort();
+    for (const f of all.slice(0, Math.max(0, all.length - 6))) { try { fs.unlinkSync(path.join(dir, f)); } catch { /* nada */ } }
+    L.log('Captura de la pantalla de carga: ' + file);
+    return file;
+  } catch (e) { L.log('Captura falló: ' + e.message); return null; }
+}
+function lastCleanCapture() {
+  try { const dir = path.join(app.getPath('userData'), 'capturas'); const f = fs.readdirSync(dir).filter(x => /-limpia\.jpg$/.test(x)).sort().pop(); return f ? path.join(dir, f) : null; } catch { return null; }
+}
 function onScoutForLoading(sc) {
   if (!sc) { hideLoading('sin partida'); loadDoneFor = null; return; }
   if (store.get().settings.loadingScreen === false) return;
@@ -125,7 +149,18 @@ function onScoutForLoading(sc) {
     // El overlay normal se aparta mientras ves la pantalla de carga (vuelve solo al empezar la partida)
     if (overlayVisible()) { overlayWin.hide(); loadHidOverlay = true; }
     loadWin.webContents.send('evt', 'scout', sc); loadWin.showInactive(); loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); L.log('Pantalla de carga: mostrando jugadores'); };
-  if (loadWin.webContents.isLoading()) loadWin.webContents.once('did-finish-load', show); else show();
+  // Primero una captura "limpia" de la pantalla de carga y luego otra con los recuadros encima
+  const go = async () => {
+    if (store.get().settings.loadingCapture !== false && loadCapturedFor !== sc.gameId) {
+      loadCapturedFor = sc.gameId;
+      await new Promise(r => setTimeout(r, 2500));
+      if (svc.S.liveGame || loadDoneFor === sc.gameId) return;
+      await captureScreen('limpia');
+      show();
+      setTimeout(() => { if (loadWin && loadWin.isVisible()) captureScreen('con-recuadros'); }, 3000);
+    } else show();
+  };
+  if (loadWin.webContents.isLoading()) loadWin.webContents.once('did-finish-load', go); else go();
   clearTimeout(loadTimer); loadTimer = setTimeout(() => hideLoading('tiempo máximo'), 6 * 60 * 1000);
 }
 function hideLoading(why) {
@@ -210,7 +245,6 @@ function applyOverlayLayout(resize) {
 }
 // El .exe portable real (tras un cambio de versión la variable puede apuntar al .exe viejo)
 function currentLauncher() {
-  const fs = require('fs');
   const p = process.env.PORTABLE_EXECUTABLE_FILE;
   if (!p) return process.execPath;
   const dir = path.dirname(p);
@@ -345,6 +379,21 @@ function setupIpc() {
   ipcMain.handle('meta:refresh', safe(async () => svc.metaRefresh()));
   ipcMain.handle('lp:get', safe(async () => { await svc.snapshotLP().catch(() => {}); return svc.lpSummary(); }));
   ipcMain.handle('timeline:get', safe(async (gameId) => svc.timelineFor(gameId)));
+  // Acomodar los recuadros: la capa de carga se vuelve interactiva sobre tu última captura limpia
+  ipcMain.handle('loading:calibrate', safe(async () => {
+    if (!loadWin) createLoadWin();
+    const bg = lastCleanCapture();
+    const send = () => { loadWin.setIgnoreMouseEvents(false); loadWin.setFocusable(true); loadWin.webContents.send('evt', 'calibrate', { bg: bg ? require('url').pathToFileURL(bg).href : null, layout: store.get().settings.loadingLayout }); loadWin.show(); loadWin.focus(); };
+    if (loadWin.webContents.isLoading()) loadWin.webContents.once('did-finish-load', send); else send();
+    return { bg: !!bg };
+  }));
+  ipcMain.handle('loading:calibrateEnd', safe(async (layout) => {
+    if (layout) store.setSettings({ loadingLayout: layout });
+    if (loadWin) { loadWin.setIgnoreMouseEvents(true); loadWin.setFocusable(false); loadWin.hide(); }
+    broadcast('settings', store.get().settings);
+    return store.get().settings.loadingLayout;
+  }));
+  ipcMain.handle('loading:openCaptures', safe(async () => { const dir = path.join(app.getPath('userData'), 'capturas'); fs.mkdirSync(dir, { recursive: true }); shell.openPath(dir); return dir; }));
   ipcMain.handle('loading:test', safe(async () => {
     // Ejemplo con datos inventados para ver cómo se acomoda sobre tu pantalla
     const ids = ['Garen', 'LeeSin', 'Ahri', 'Jinx', 'Thresh', 'Darius', 'Viego', 'Zed', 'Caitlyn', 'Nautilus'];

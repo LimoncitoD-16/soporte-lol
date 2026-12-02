@@ -34,6 +34,8 @@ const DEFAULTS = {
     pool: { on: false, roles: [] },
     laneTips: true,
     loadingScreen: true,
+    loadingLayout: { top: 27, bottom: 73.5, width: 82, gap: 1.3 },
+    loadingCapture: true,
     onboarded: false,
     overlayLayout: { size: 'normal', sections: { rival: true, goal: true, fight: true, scout: true, draft: true, champ: true, runes: true, build: true, skill: true, notes: true, timers: true, quick: true } },
     autoStart: true,

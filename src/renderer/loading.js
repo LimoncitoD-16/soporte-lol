@@ -42,8 +42,45 @@ function render() {
   const done = [...sc.allies, ...sc.enemies].filter(p => !p.loading).length;
   $('#badge').innerHTML = `<b>Soporte LoL</b> · ${done < 10 ? 'Revisando jugadores ' + done + '/10' : 'Jugadores de tu partida'} <span>· se quita solo al empezar</span>`;
 }
+// Posición de las filas (se ajusta en Ajustes → Pantalla de carga → Acomodar)
+function applyLayout(lay) {
+  lay = lay || {}; const r = document.documentElement.style;
+  r.setProperty('--ld-top', (lay.top ?? 27) + 'vh'); r.setProperty('--ld-bottom', (lay.bottom ?? 73.5) + 'vh');
+  r.setProperty('--ld-width', (lay.width ?? 82) + 'vw'); r.setProperty('--ld-gap', (lay.gap ?? 1.3) + 'vw');
+}
+// ---- Modo acomodar: recuadros de ejemplo encima de tu última captura de una pantalla de carga real ----
+const SAMPLE = () => {
+  const names = ['Garen', 'Lee Sin', 'Ahri', 'Jinx', 'Thresh', 'Darius', 'Viego', 'Zed', 'Caitlyn', 'Nautilus'];
+  const tiers = ['GOLD', 'SILVER', 'PLATINUM', 'SILVER', 'GOLD', 'EMERALD', 'GOLD', 'PLATINUM', 'SILVER', 'BRONZE'];
+  const pos = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+  const mk = (i) => ({ riotId: 'Jugador ' + (i + 1) + '#LAN', champion: { name: names[i] }, position: pos[i % 5], isMe: i === 2, rank: { tier: tiers[i], division: 'II', lp: 40 + i, wins: 30, losses: 25 }, games: 12, winrate: 0.55, kda: 2.8, champGames: 6, champWr: 0.6, tags: [{ t: 'Main de ' + names[i], k: 'good' }], strengths: ['Farmea muy bien'], weaknesses: ['Muere mucho a inicio'], exploit: [] });
+  return { gameId: 'ejemplo', alliesTop: true, myPos: 'MIDDLE', allies: [0, 1, 2, 3, 4].map(mk), enemies: [5, 6, 7, 8, 9].map(mk) };
+};
+function calibrate({ bg, layout }) {
+  document.body.classList.add('cal');
+  const img = $('#calBg'); if (bg) { img.src = bg; img.style.display = 'block'; } else img.style.display = 'none';
+  const lay = { top: 27, bottom: 73.5, width: 82, gap: 1.3, ...(layout || {}) };
+  const prev = L.scout; L.scout = SAMPLE(); render(); applyLayout(lay);
+  const sl = (k, label, min, max, step) => `<label class="cal-row"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${lay[k]}" data-k="${k}"><b id="v_${k}">${lay[k]}</b></label>`;
+  $('#calPanel').innerHTML = `<div class="cal-box"><b class="cal-t" title="Arrastra para mover">⠿ Acomodar la pantalla de carga</b>
+    <div class="cal-help">${bg ? 'De fondo está tu última pantalla de carga real. Mueve las barras hasta que cada recuadro quede sobre la parte de abajo de su tarjeta, sin tapar la cara del campeón.' : 'Aún no hay una captura de una pantalla de carga real. La app la toma sola la próxima vez que cargues una partida; entonces vuelve aquí y la verás de fondo.'}</div>
+    ${sl('top', 'Fila de arriba', 5, 48, 0.5)}${sl('bottom', 'Fila de abajo', 50, 92, 0.5)}${sl('width', 'Ancho', 55, 98, 0.5)}${sl('gap', 'Separación', 0, 4, 0.1)}
+    <div class="cal-btns"><button id="calReset">Valores originales</button><button id="calCancel">Cancelar</button><button id="calSave" class="gold">Guardar</button></div></div>`;
+  // El panel se puede arrastrar desde el título para ver lo que haya detrás
+  const box = $('#calPanel'); const t = box.querySelector('.cal-t');
+  t.onmousedown = (e) => { const r = box.getBoundingClientRect(); const dx = e.clientX - r.left; const dy = e.clientY - r.top;
+    const mv = (ev) => { box.style.left = (ev.clientX - dx) + 'px'; box.style.top = (ev.clientY - dy) + 'px'; box.style.transform = 'none'; };
+    const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); }; addEventListener('mousemove', mv); addEventListener('mouseup', up); };
+  document.querySelectorAll('#calPanel input[type=range]').forEach(i => i.oninput = () => { lay[i.dataset.k] = +i.value; $('#v_' + i.dataset.k).textContent = i.value; applyLayout(lay); });
+  const end = async (save) => { document.body.classList.remove('cal'); $('#calPanel').innerHTML = ''; img.style.display = 'none'; L.scout = prev; render(); applyLayout(await call('loading:calibrateEnd', save ? lay : null)); };
+  $('#calSave').onclick = () => end(true); $('#calCancel').onclick = () => end(false);
+  $('#calReset').onclick = () => { Object.assign(lay, { top: 27, bottom: 73.5, width: 82, gap: 1.3 }); calibrate({ bg, layout: lay }); };
+  window.onkeydown = (e) => { if (e.key === 'Escape' && document.body.classList.contains('cal')) end(false); };
+}
 (async () => {
-  try { const d = await call('app:init'); U.dd = d.dd; L.scout = d.scout; } catch { /* sin datos aún */ }
+  try { const d = await call('app:init'); U.dd = d.dd; L.scout = d.scout; applyLayout(d.settings && d.settings.loadingLayout); } catch { /* sin datos aún */ }
+  window.lol.on('settings', (s) => applyLayout(s && s.loadingLayout));
+  window.lol.on('calibrate', (p) => calibrate(p));
   window.lol.on('dd', (dd) => { U.dd = dd; });
   window.lol.on('scout', (sc) => { L.scout = sc; render(); });
   render();

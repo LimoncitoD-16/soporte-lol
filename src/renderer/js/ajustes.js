@@ -37,7 +37,8 @@ function renderAjustes() {
     <div class="card fade-in"><div class="eyebrow">Al cargar la partida</div><h2>Pantalla de carga</h2>
       <label class="row small"><span class="switch"><input type="checkbox" id="sLoad" ${s.loadingScreen !== false ? 'checked' : ''}><span></span></span> Mostrar a los 10 jugadores sobre la pantalla de carga</label>
       <div class="muted small" style="margin-top:8px;line-height:1.5">Rango, % de victorias, cómo le va con su campeón y una fortaleza (aliados) o debilidad (rivales) de cada uno, encima de su tarjeta. Aparece sola en la pantalla de carga y se quita sola al empezar la partida; no estorba al mouse. Si la apagas, los jugadores vuelven a salir en el overlay.</div>
-      <button class="btn sm" id="sLoadTest" style="margin-top:10px">${U.svg('eye', 'width="14"')} Ver ejemplo 8 s</button></div>
+      <div class="row" style="margin-top:10px;gap:8px"><button class="btn sm gold" id="sLoadCal">${U.svg('edit', 'width="14"')} Acomodar recuadros</button><button class="btn sm" id="sLoadTest">${U.svg('eye', 'width="14"')} Ver ejemplo 8 s</button><button class="btn sm ghost" id="sLoadCaps">Ver capturas</button></div>
+      <label class="row small" style="margin-top:10px"><span class="switch"><input type="checkbox" id="sLoadCap" ${s.loadingCapture !== false ? 'checked' : ''}><span></span></span> Tomar captura de cada pantalla de carga (para acomodar los recuadros)</label></div>
     <div class="card fade-in"><div class="eyebrow">Tu rival de línea</div><h2>Consejos contra tu rival</h2>
       <label class="row small"><span class="switch"><input type="checkbox" id="sLane" ${s.laneTips !== false ? 'checked' : ''}><span></span></span> Mostrar consejos contra tu rival de línea</label>
       <div class="muted small" style="margin-top:8px;line-height:1.5">Al fijar tu campeón (Draft), al cargar la partida (Jugadores) y los primeros minutos en el overlay: quién suele ganar la línea, cuánto tarda su definitiva y qué evitar contra él, con los consejos oficiales de Riot en español.</div></div>
@@ -150,6 +151,9 @@ function renderAjustes() {
   $$('[data-ajsec]', el).forEach(b => b.onclick = () => { st.ajSec = b.dataset.ajsec; renderAjustes(); const v = el.closest('.view'); if (v) v.scrollTop = 0; });
   $('#sLane').onchange = (e) => setS({ laneTips: e.target.checked });
   $('#sLoad').onchange = (e) => setS({ loadingScreen: e.target.checked });
+  $('#sLoadCap').onchange = (e) => setS({ loadingCapture: e.target.checked });
+  $('#sLoadCal').onclick = () => call('loading:calibrate').then(r => U.toast(r.bg ? 'Se abrió encima de todo con tu última pantalla de carga de fondo. Guarda o cancela ahí mismo (Esc para salir).' : 'Aún no hay captura real; se abrió con un fondo vacío. Esc para salir.')).catch(e => U.toast(e.message, 'err'));
+  $('#sLoadCaps').onclick = () => call('loading:openCaptures').catch(e => U.toast(e.message, 'err'));
   $('#sLoadTest').onclick = () => call('loading:test').then(() => U.toast('Mostrando el ejemplo encima de todo por 8 segundos.')).catch(e => U.toast(e.message, 'err'));
   $('#sGoal').onchange = async (e) => { await setS({ goals: { on: e.target.checked } }); st.goals = await call('coach:goals').catch(() => st.goals); };
   $('#sPool').onchange = (e) => setS({ pool: { on: e.target.checked } });

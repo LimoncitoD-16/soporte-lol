@@ -70,15 +70,59 @@ async function download(c, onProgress) {
   return dest;
 }
 
+// El .exe "oficial" (al que apuntan los accesos directos): SoporteLoL.exe en la carpeta de instalación
+function mainExe() {
+  const cur = process.env.PORTABLE_EXECUTABLE_FILE; if (!cur || !path.isAbsolute(cur)) return null;
+  return NAME_RE.test(path.basename(cur)) ? path.join(path.dirname(cur), 'SoporteLoL.exe') : cur;
+}
+// Pone el archivo nuevo EN LUGAR del SoporteLoL.exe que usan los accesos directos.
+// (Antes solo se abría la versión descargada y, al cerrar y volver a abrir, regresaba la anterior.)
+function installOver(newFile) {
+  const main = mainExe();
+  if (!main || path.resolve(main) === path.resolve(newFile) || !fs.existsSync(path.dirname(main))) return null;
+  const old = main.replace(/\.exe$/i, '.anterior.exe');
+  try {
+    try { fs.unlinkSync(old); } catch { /* no había */ }
+    if (fs.existsSync(main)) fs.renameSync(main, old);   // Windows deja renombrar aunque esté en uso
+    fs.copyFileSync(newFile, main);
+    return main;
+  } catch (e) {
+    try { if (!fs.existsSync(main) && fs.existsSync(old)) fs.renameSync(old, main); } catch { /* nada */ }
+    return null;
+  }
+}
 async function apply(c, onProgress) {
   const file = c.source === 'github' ? await download(c, onProgress) : c.file;
   if (!fs.existsSync(file)) throw new Error('No encuentro el archivo de la nueva versión.');
-  const child = spawn(file, [], { detached: true, stdio: 'ignore', cwd: path.dirname(file) });
+  const installed = installOver(file);
+  if (installed && c.source === 'github') { try { fs.unlinkSync(file); } catch { /* se borra en el siguiente inicio */ } }
+  const target = installed || file;
+  const child = spawn(target, [], { detached: true, stdio: 'ignore', cwd: path.dirname(target) });
   child.unref();
   setTimeout(() => app.exit(0), 1500); // la nueva versión toma el control
-  return file;
+  return target;
+}
+// Al iniciar: si esta versión se abrió desde un SoporteLoL-x.y.z-portable.exe (actualización vieja),
+// se copia sobre SoporteLoL.exe para que los accesos directos abran esta versión; y se limpia lo que sobra.
+function healOnStart() {
+  const cur = process.env.PORTABLE_EXECUTABLE_FILE; if (!cur || !path.isAbsolute(cur)) return;
+  const dir = path.dirname(cur); const L = require('./log');
+  try {
+    if (NAME_RE.test(path.basename(cur)) && dir.toLowerCase().includes(path.join('programs', 'soporte lol').toLowerCase())) {
+      const r = installOver(cur); if (r) L.log('Actualización: SoporteLoL.exe ahora es la versión ' + app.getVersion());
+    }
+  } catch (e) { L.log('Actualización: no se pudo reemplazar SoporteLoL.exe: ' + e.message); }
+  setTimeout(() => {
+    try { const old = path.join(dir, 'SoporteLoL.anterior.exe'); if (fs.existsSync(old)) fs.unlinkSync(old); } catch { /* sigue en uso */ }
+    try { for (const f of fs.readdirSync(dir)) { const m = NAME_RE.exec(f); if (!m || path.join(dir, f) === cur) continue; if (cmp([+m[1], +m[2], +m[3]], parseV(app.getVersion())) <= 0) fs.unlinkSync(path.join(dir, f)); } } catch { /* nada */ }
+    // Versiones viejas ya descomprimidas (%LOCALAPPDATA%\SoporteLoL\app-xxxx)
+    try {
+      const appDir = path.dirname(path.dirname(process.execPath));
+      if (/soporteLoL$/i.test(appDir)) for (const d of fs.readdirSync(appDir)) { const full = path.join(appDir, d); if (/^app-/.test(d) && full !== path.dirname(process.execPath)) { try { fs.rmSync(full, { recursive: true, force: true }); } catch { /* en uso */ } } }
+    } catch { /* nada */ }
+  }, 20000);
 }
 
 function openFolder() { shell.openPath(exeDir()); }
 
-module.exports = { check, apply, openFolder, exeDir };
+module.exports = { healOnStart, check, apply, openFolder, exeDir };

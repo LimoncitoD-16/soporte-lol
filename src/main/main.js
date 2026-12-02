@@ -494,6 +494,7 @@ function setupIpc() {
 app.whenReady().then(async () => {
   if (!gotLock) return;
   L.log('App lista; datos en', app.getPath('userData'));
+  try { updater.healOnStart(); } catch (e) { L.log('healOnStart: ' + e.message); }
   store.load();
   const s = store.get().settings;
   applySettingsSideEffects(s);

@@ -51,8 +51,8 @@ svc.onEmit((name, payload) => {
     if (st.openWithLol === 'ventana' && mainWin && !mainWin.isVisible()) { L.log('LoL abierto: mostrando la app'); showMain(); }
   }
   if (name === 'scout') onScoutForLoading(payload);
+  if (name === 'gameClock' && payload) hideLoading('el reloj de la partida empezó');
   if (name === 'liveGame') {
-    if (payload) hideLoading('la partida empezó');
     if (payload && st.openWithLol === 'overlay' && !overlayVisible() && !S_overlayAuto) { S_overlayAuto = true; toggleOverlay(true); }
     if (!payload) S_overlayAuto = false;
     updatePerf(!!payload);
@@ -98,7 +98,7 @@ function showMain() { if (!mainWin) createMain(); mainWin.show(); if (mainWin.is
 // ---------------- Pantalla de carga (estilo Itero) ----------------
 // Una capa transparente que aparece SOLO mientras ves la pantalla de carga, con el rango, winrate,
 // fortalezas y debilidades de los 10 jugadores. Se quita sola cuando empieza la partida.
-let loadCapturedFor = null; let loadWin = null; let loadShownFor = null; let loadDoneFor = null; let loadTimer = null; let loadHidOverlay = false;
+let loadShownAt = 0; let loadCapturedFor = null; let loadWin = null; let loadShownFor = null; let loadDoneFor = null; let loadTimer = null; let loadHidOverlay = false;
 function createLoadWin() {
   const d = screen.getPrimaryDisplay().bounds;
   loadWin = new BrowserWindow({
@@ -140,7 +140,7 @@ function lastCleanCapture() {
 function onScoutForLoading(sc) {
   if (!sc) { hideLoading('sin partida'); loadDoneFor = null; return; }
   if (store.get().settings.loadingScreen === false) return;
-  if (loadDoneFor === sc.gameId || svc.S.liveGame) return;        // ya empezó esa partida
+  if (loadDoneFor === sc.gameId || svc.clockRunning()) return;    // ya empezó esa partida (el reloj ya corre)
   if (loadShownFor === sc.gameId && loadWin && loadWin.isVisible()) return;
   if (!loadWin) createLoadWin();
   loadShownFor = sc.gameId;
@@ -148,13 +148,13 @@ function onScoutForLoading(sc) {
     if (!loadWin) return;
     // El overlay normal se aparta mientras ves la pantalla de carga (vuelve solo al empezar la partida)
     if (overlayVisible()) { overlayWin.hide(); loadHidOverlay = true; }
-    loadWin.webContents.send('evt', 'scout', sc); loadWin.showInactive(); loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); L.log('Pantalla de carga: mostrando jugadores'); };
+    loadShownAt = Date.now(); loadWin.webContents.send('evt', 'scout', sc); loadWin.showInactive(); loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); L.log('Pantalla de carga: mostrando jugadores'); };
   // Primero una captura "limpia" de la pantalla de carga y luego otra con los recuadros encima
   const go = async () => {
     if (store.get().settings.loadingCapture !== false && loadCapturedFor !== sc.gameId) {
       loadCapturedFor = sc.gameId;
-      await new Promise(r => setTimeout(r, 2500));
-      if (svc.S.liveGame || loadDoneFor === sc.gameId) return;
+      await new Promise(r => setTimeout(r, 1200));
+      if (svc.clockRunning() || loadDoneFor === sc.gameId) return;
       await captureScreen('limpia');
       show();
       setTimeout(() => { if (loadWin && loadWin.isVisible()) captureScreen('con-recuadros'); }, 3000);
@@ -402,7 +402,7 @@ function setupIpc() {
     const mk = (i) => { const c = svc.champById ? svc.champById(ids[i]) : null; const w = 20 + i * 3; return { riotId: 'Jugador ' + (i + 1) + '#LAN', champion: c ? { id: c.id, key: c.key, name: c.name, image: c.image.full } : { id: ids[i], name: ids[i] }, position: pos[i % 5], isMe: i === 2, rank: { tier: tiers[i], division: ['I', 'II', 'III', 'IV'][i % 4], lp: 10 + i * 7, wins: w, losses: 18 + (i % 4) * 4 }, games: 12, winrate: [0.58, 0.42, 0.5, 0.67, 0.33][i % 5], kda: 2 + (i % 4) * 0.7, champGames: i % 3 === 0 ? 0 : 3 + i, champWr: 0.4 + (i % 5) * 0.06, tags: i % 4 === 0 ? [{ t: 'Racha de 3 derrotas', k: 'bad' }] : i % 4 === 1 ? [{ t: 'Main de ' + ids[i], k: 'good' }] : [], strengths: ['Farmea muy bien'], weaknesses: ['Muere mucho a inicio de partida'], exploit: [] }; };
     const sc = { gameId: 'ejemplo', status: 'listo', alliesTop: true, myPos: 'MIDDLE', allies: [0, 1, 2, 3, 4].map(mk), enemies: [5, 6, 7, 8, 9].map(mk) };
     if (!loadWin) createLoadWin();
-    const show = () => { loadWin.webContents.send('evt', 'scout', sc); loadWin.showInactive(); loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); setTimeout(() => { if (!loadWin) return; if (!svc.S.scout || svc.S.liveGame || loadDoneFor === svc.S.scout.gameId) loadWin.hide(); else loadWin.webContents.send('evt', 'scout', svc.S.scout); }, 8000); };
+    const show = () => { loadWin.webContents.send('evt', 'scout', sc); loadWin.showInactive(); loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); setTimeout(() => { if (!loadWin) return; if (!svc.S.scout || svc.clockRunning() || loadDoneFor === svc.S.scout.gameId) loadWin.hide(); else loadWin.webContents.send('evt', 'scout', svc.S.scout); }, 8000); };
     if (loadWin.webContents.isLoading()) loadWin.webContents.once('did-finish-load', show); else show();
     return true;
   }));
@@ -436,7 +436,7 @@ function setupIpc() {
     if (overlayWin && store.get().settings.overlay.clickThrough) overlayWin.setIgnoreMouseEvents(!on, { forward: true }); return true;
   }));
   ipcMain.handle('build:get', safe(async ({ champ, role, enemies }) => svc.buildFor(champ, role, enemies || [])));
-  ipcMain.handle('build:options', safe(async ({ champ, role, enemies }) => svc.buildOptions(champ, role, enemies || [])));
+  ipcMain.handle('build:options', safe(async ({ champ, role, enemies, vs }) => svc.buildOptions(champ, role, enemies || [], vs || null)));
   ipcMain.handle('overlay:setBuild', safe(async ({ champ, role, enemies }) => { svc.setOverlayBuild(champ, role, enemies || []); return svc.S.overlayBuild; }));
   if (process.env.SOPORTE_LOL_DEBUG) ipcMain.handle('debug:fight', safe(async (players) => require('./knowledge/teamfight').analyze(dd.state, players, (p) => p.champion && dd.state.champions[p.champion.id])));
   if (process.env.SOPORTE_LOL_DEBUG) ipcMain.handle('debug:emit', safe(async (name, payload) => broadcast(name, payload)));
@@ -454,7 +454,7 @@ function setupIpc() {
   ipcMain.handle('import:runes', safe(async (b, opts) => svc.importRunes(b, opts)));
   ipcMain.handle('import:spells', safe(async (b) => svc.importSpells(b)));
   ipcMain.handle('import:items', safe(async (b) => svc.importItems(b)));
-  ipcMain.handle('overlay:setCustom', safe(async (b) => { svc.S.overlayBuild = b; broadcast('overlayBuild', b); return true; }));
+  ipcMain.handle('overlay:setCustom', safe(async (b) => svc.pinOverlayBuild(b)));
   ipcMain.handle('draft:suggest', safe(async (args) => svc.draftSuggest(args)));
   ipcMain.handle('profile:get', safe(async () => svc.myProfile(store.get().settings)));
   ipcMain.handle('player:lookup', safe(async ({ riotId, puuid }) => svc.lookupPlayer(riotId, puuid)));

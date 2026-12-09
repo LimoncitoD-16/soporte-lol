@@ -10,6 +10,7 @@ function renderBuilds() {
       <button class="btn gold" id="bPick">${U.svg('search', 'width="16"')} ${c ? 'Cambiar campeón' : 'Elegir campeón'}</button>
       <div class="chips">${ROLES.map(r => `<button class="chip ${B.role === r ? 'on' : ''}" data-brole="${r}" ${c && !c.roles.includes(r) ? 'style="opacity:.55"' : ''}>${U.ROLE_ICON[r]} ${U.ROLE_NAMES[r]}</button>`).join('')}</div>
       <span class="spacer"></span>
+      ${c ? `<button class="btn sm" id="bVs" title="Arma una build pensada contra un rival de línea concreto">${U.svg('shield', 'width="14"')} ${B.vs && champByIdUI(B.vs) ? 'Contra: ' + esc(champByIdUI(B.vs).name) + ' ✕' : 'Contra un rival…'}</button>` : ''}
       <label class="row small muted" title="Ajusta ítems según los rivales del Draft"><span class="switch"><input type="checkbox" id="bEnem" ${B.useEnemies ? 'checked' : ''} ${B.style ? 'disabled' : ''}><span></span></span> Usar rivales del draft</label>
     </div>
     <div style="margin-top:12px">${favRow(B.role || 'MIDDLE', 'builds')}</div>
@@ -28,8 +29,17 @@ function renderBuilds() {
   $$('[data-style]', el).forEach(b => b.onclick = () => { B.style = b.dataset.style || null; renderBuilds(); loadBuild(); });
   bindFavRow(el, B.role || 'MIDDLE', (id) => { if (id) { B.champ = id; B.opt = null; B.options = null; renderBuilds(); loadBuild(); } else renderBuilds(); });
   $('#bEnem').onchange = (e) => { B.useEnemies = e.target.checked; loadBuild(); };
+  const vs = $('#bVs'); if (vs) vs.onclick = () => { if (B.vs) { B.vs = null; B.opt = null; renderBuilds(); loadBuild(); return; } openPicker('¿Contra quién juegas en línea?', (id) => { if (!id) return; B.vs = id; B.opt = 'contra'; renderBuilds(); loadBuild(); }, B.role, false); };
   if (B.data && c) buildCard(B.data, $('#bOut'));
   bindOpts();
+}
+// Tu partida actual (selección de campeones o en vivo): campeón, rol y rivales
+function gameCtx() {
+  const lg = st.liveGame; const me = lg && lg.players.find(p => p.isMe);
+  if (me && me.champion) return { champ: me.champion.id, role: (me.position || '').toUpperCase() || null, enemies: lg.players.filter(p => !p.ally && p.champion).map(p => p.champion.id) };
+  const cs = st.champSelect;
+  if (cs && cs.myChampion) return { champ: cs.myChampion.id, role: cs.myRole || null, enemies: (cs.theirTeam || []).filter(p => p.champion).map(p => p.champion.id) };
+  return null;
 }
 async function loadBuild() {
   const B = st.build; if (!B.champ) return;
@@ -38,7 +48,9 @@ async function loadBuild() {
     if (B.style) { B.data = await call('style:build', { champ: B.champ, role: B.role, style: B.style }); B.options = null; }
     else {
       // Varias opciones de build: recomendada, la tuya, la de los mejores y los estilos que mejor le quedan
-      B.options = await call('build:options', { champ: B.champ, role: B.role, enemies: B.useEnemies ? st.draft.enemies.filter(Boolean) : [] });
+      const g = gameCtx(); const inGame = g && g.champ === B.champ;
+      const enemies = inGame ? g.enemies : B.useEnemies ? st.draft.enemies.filter(Boolean) : [];
+      B.options = await call('build:options', { champ: B.champ, role: B.role, enemies: B.vs && !enemies.includes(B.vs) ? [...enemies, B.vs] : enemies, vs: B.vs || null });
       const pick = B.options.find(o => o.key === B.opt) || B.options[0];
       B.opt = pick.key; B.data = pick.build;
     }
@@ -63,6 +75,9 @@ function bindOpts() {
     B.opt = o.key; B.data = o.build;
     $$('[data-bopt]').forEach(x => x.classList.toggle('on', x.dataset.bopt === o.key));
     buildCard(B.data, $('#bOut')); refreshHero('builds');
+    // Si es el campeón de tu partida actual, la build elegida pasa al overlay y se queda fija
+    const g = gameCtx();
+    if (g && g.champ === o.build.champion.id) call('overlay:setCustom', o.build).then(() => U.toast('<b>' + esc(o.name) + '</b> puesta en el overlay. No se cambiará sola en esta partida.')).catch(() => {});
   });
 }
 // ---- Lo que usan los mejores (estadísticas reales sin API key) ----

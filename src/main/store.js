@@ -34,7 +34,7 @@ const DEFAULTS = {
     pool: { on: false, roles: [] },
     laneTips: true,
     loadingScreen: true,
-    loadingLayout: { top: 27, bottom: 73.5, width: 82, gap: 1.3 },
+    loadingLayout: { top: 37.5, bottom: 86, width: 75, gap: 2.1 },
     loadingCapture: true,
     onboarded: false,
     overlayLayout: { size: 'normal', sections: { rival: true, goal: true, fight: true, scout: true, draft: true, champ: true, runes: true, build: true, skill: true, notes: true, timers: true, quick: true } },
@@ -65,6 +65,8 @@ function load() {
     data = deepMerge(structuredClone(DEFAULTS), raw);
     if (!data.settings._closeV2) { data.settings.closeToTray = false; data.settings._closeV2 = true; }
     if (!data.settings.updateRepo) data.settings.updateRepo = DEFAULTS.settings.updateRepo;  // actualizaciones desde GitHub
+    // Posición de la pantalla de carga: los valores originales de antes se cambian por los medidos en una pantalla real
+    { const l = data.settings.loadingLayout; if (!l || (l.top === 27 && l.bottom === 73.5 && l.width === 82 && l.gap === 1.3)) data.settings.loadingLayout = { ...DEFAULTS.settings.loadingLayout }; }
   } catch {
     data = structuredClone(DEFAULTS);
   }

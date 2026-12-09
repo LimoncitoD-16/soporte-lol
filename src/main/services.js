@@ -77,9 +77,10 @@ async function pollLcu() {
     S.lcu = { connected: true, error: null, phase, me: { gameName: me.gameName, tagLine: me.tagLine, puuid: me.puuid, level: me.summonerLevel, iconId: me.profileIconId, summonerId: me.summonerId } };
     lcu.ensureSocket();
     if (phase === 'ChampSelect') await readChampSelect();
-    else if (S.champSelect && phase !== 'ChampSelect') { S.champSelect = null; changed && emit('champSelect', null); }
+    else if (S.champSelect && phase !== 'ChampSelect') { S.champSelect = null; S._csSig = null; emit('champSelect', null); }
     if (['GameStart', 'InProgress'].includes(phase) && !S.scout && !S._scoutBusy) { S._scoutBusy = true; lcu.api.gameflowSession().then(startScout).catch((e) => require('./log').log('Explorador de partida falló:', e.message)).finally(() => { S._scoutBusy = false; }); }
-    if (['Lobby', 'Matchmaking', 'ReadyCheck', 'ChampSelect', 'None'].includes(phase) && S.scout) { S.scout = null; emit('scout', null); }
+    if (['Lobby', 'Matchmaking', 'ReadyCheck', 'ChampSelect', 'None', 'EndOfGame', 'PreEndOfGame', 'WaitingForStats'].includes(phase) && S.scout) { S.scout = null; emit('scout', null); }
+    if (changed && phase === 'Matchmaking') { S._csGame = null; resetGameState('buscando partida'); }
     if (phase === 'ReadyCheck') autoAccept().catch(() => {});
     if (changed && (phase === 'EndOfGame' || (!S._lpFirst && phase !== 'InProgress'))) { S._lpFirst = true; setTimeout(() => snapshotLP().catch(() => {}), phase === 'EndOfGame' ? 12000 : 3000); if (phase === 'EndOfGame') setTimeout(() => snapshotLP().catch(() => {}), 70000); }
     if (changed) { emit('lcu', S.lcu); require('./log').log('Cliente LoL conectado, fase', phase); }
@@ -94,6 +95,8 @@ async function pollLcu() {
 async function readChampSelect(session) {
   const s = session || await lcu.api.champSelect();
   if (!s) return;
+  const csKey = String(s.gameId || '') + ':' + String(s.localPlayerCellId);
+  if (S._csGame !== csKey) { S._csGame = csKey; resetGameState('nueva selección de campeones'); if (S.scout) { S.scout = null; emit('scout', null); } }
   const pickId = (p) => p.championId || p.championPickIntent || 0;
   const myTeam = (s.myTeam || []).map(p => ({ cellId: p.cellId, champion: lite(champByKey(pickId(p))), locked: !!p.championId, role: p.assignedPosition ? p.assignedPosition.toUpperCase() : '', puuid: p.puuid, name: p.gameName ? p.gameName + '#' + p.tagLine : '', isMe: p.cellId === s.localPlayerCellId }));
   const theirTeam = (s.theirTeam || []).map(p => ({ cellId: p.cellId, champion: lite(champByKey(pickId(p))), role: p.assignedPosition ? p.assignedPosition.toUpperCase() : '' }));
@@ -160,9 +163,9 @@ const RESPAWN = { Dragon: 300, Elder: 360, Baron: 360, Inhib: 300 };
 function endLive(reason) {
   if (!S.liveGame && !S.timers.some(t => t.auto)) return;
   require('./log').log('Partida terminada (' + reason + '): limpiando timers y avisos');
-  S.liveGame = null; S.processedEvents.clear(); S.liveGameId = null; S._rem = null; S._voice = null; S._fight = null; S._fightSig = null; S.lane = null; S._laneFor = null;
-  S.timers = []; emitTimers();
-  emit('liveGame', null); refreshActiveNotes();
+  S.liveGame = null; S.processedEvents.clear(); S.liveGameId = null; S._rem = null; S._voice = null; S._fight = null; S._fightSig = null; S.lane = null; S._laneFor = null; S._clockFor = null;
+  S.timers = []; emitTimers(); S.overlayPinned = null; S._skillSig = null; S._guide = null;
+  emit('lane', null); emit('liveGame', null); refreshActiveNotes();
 }
 async function pollLive(settings) {
   // Si el cliente dice que ya no estás en partida (pantalla de fin, lobby…), no se lee nada más
@@ -191,6 +194,8 @@ async function pollLive(settings) {
     };
   });
   const gameId = (data.gameData && data.gameData.gameMode) + '-' + players.map(p => p.riotId).join('|');
+  // El Live API ya responde durante la pantalla de carga (con el reloj en 0). La partida "empieza" de verdad cuando el reloj corre.
+  if (gameTime >= 2 && S._clockFor !== gameId) { S._clockFor = gameId; emit('gameClock', { gameId, gameTime }); }
   if (gameId !== S.liveGameId) { S.liveGameId = gameId; S.processedEvents.clear(); S.timers = S.timers.filter(t => !t.auto); emitTimers(); }
 
   // Timers automáticos desde eventos oficiales de la partida
@@ -282,8 +287,52 @@ function buildFor(champId, role, enemyIds = []) {
   b.possibleRoles = rolesKnown;
   return b;
 }
-function setOverlayBuild(champId, role, enemyIds) {
-  try { S.overlayBuild = buildFor(champId, role, enemyIds); emit('overlayBuild', S.overlayBuild); } catch (e) { console.error(e); }
+// Rival de línea actual (si lo hay) para un campeón propio
+function currentOpponent(champId, role, enemyIds = []) {
+  const c = champById(champId); if (!c) return null;
+  const r = role || require('./knowledge/champions').rolesOf(c)[0] || 'MIDDLE';
+  if (S.lane && S.lane.opponent && (!S.lane.me || S.lane.me.id === c.id)) { const o = champById(S.lane.opponent.id); if (o && enemyIds.map(x => (champById(x) || {}).id).includes(o.id)) return o; }
+  const pos = new Map(((S.champSelect && S.champSelect.theirTeam) || []).filter(p => p.champion).map(p => [p.champion.id, p.role]));
+  return coach.guessOpponent(r, enemyIds.map(champById).filter(Boolean).map(e => ({ champion: e, position: pos.get(e.id) || '' })));
+}
+function counterFor(champId, role, enemyIds, oppId) {
+  const c = champById(champId); if (!c) return null;
+  const opp = oppId ? champById(oppId) : currentOpponent(champId, role, enemyIds);
+  if (!opp || opp.id === c.id) return null;
+  try { return require('./knowledge/counter').counterBuild(dd.state, buildFor(champId, role, enemyIds.length ? enemyIds : [opp.id]), c, opp); } catch (e) { require('./log').log('Build contra rival falló:', e.message); return null; }
+}
+// Build del overlay automática (la de "Contra tu rival" si ya se sabe quién es). Si TÚ elegiste una build para ese
+// campeón, se respeta y no se cambia sola.
+function setOverlayBuild(champId, role, enemyIds = [], { force = false } = {}) {
+  const c = champById(champId); if (!c) return;
+  if (S.overlayPinned && !force) {
+    if (S.overlayPinned.champId === c.id) return;
+    S.overlayPinned = null;            // cambiaste de campeón: vuelve lo automático
+  }
+  S._obArgs = { champId: c.id, role, enemyIds };
+  try {
+    const b = counterFor(c.id, role, enemyIds) || buildFor(c.id, role, enemyIds);
+    const sig = JSON.stringify([b.champion.id, b.role, b.archetypeName, (b.core || []).map(x => x.id), b.runes && b.runes.keystone && b.runes.keystone.id]);
+    if (sig === S._obSig) return;
+    S._obSig = sig; S.overlayBuild = b; emit('overlayBuild', b);
+  } catch (e) { console.error(e); }
+}
+function pinOverlayBuild(b) {
+  if (!b || !b.champion) throw new Error('Build no válida.');
+  S.overlayPinned = { champId: b.champion.id, at: Date.now() };
+  S.overlayBuild = b; S._obSig = null; emit('overlayBuild', b);
+  require('./log').log('Build del overlay fijada por ti:', b.champion.name, b.archetypeName || '');
+  return true;
+}
+// Todo lo de la partida anterior se borra: rival, objetivo, build del overlay, jugadores…
+function resetGameState(why) {
+  const had = S.lane || S.overlayBuild || S.scout || S.overlayPinned;
+  S.lane = null; S._laneFor = null; emit('lane', null);
+  S.overlayPinned = null; S._obSig = null; S._obArgs = null;
+  if (S.overlayBuild) { S.overlayBuild = null; emit('overlayBuild', null); }
+  if (S._goalFor !== 'manual' && S.goal) { S.goal = null; S._goalFor = null; emit('goals', goalsInfo()); }
+  S._skillSig = null; S._guide = null; S._csSig = null; S._autoImported = null;
+  if (had) require('./log').log('Datos de la partida anterior borrados (' + why + ')');
 }
 
 // ------------- Draft -------------
@@ -468,14 +517,17 @@ function myItemsFor(c, role) {
   const wins = games.filter(g => g.win).length;
   return { ids: boot ? [core[0], boot, ...core.slice(1)] : core, games: games.length, wins };
 }
-function buildOptions(champId, role, enemyIds = []) {
+function buildOptions(champId, role, enemyIds = [], vsId = null) {
   const c = champById(champId); if (!c) throw new Error('Campeón no encontrado: ' + champId);
   const r = role || require('./knowledge/champions').rolesOf(c)[0] || 'MIDDLE';
   const out = [];
   const rec = buildFor(champId, r, enemyIds);
   const sig = (b) => (b.core || []).filter(x => !(dd.state.items[String(x.id)] && builds.isBoots(dd.state.items[String(x.id)]))).slice(0, 4).map(x => x.id).sort().join(',');
-  const push = (o) => { if (out.find(x => sig(x.build) === sig(o.build) && sig(o.build))) return; out.push(o); };
-  push({ key: 'rec', name: 'Recomendada', sub: (rec.archetypeName || 'Build base') + ' · verificada en el parche', icon: 'check', build: rec });
+  const push = (o) => { if (out.find(x => x.key !== 'contra' && sig(x.build) === sig(o.build) && sig(o.build))) return; out.push(o); };
+  const ctr = counterFor(c.id, r, enemyIds, vsId);
+  if (ctr) out.push({ key: 'contra', name: 'Contra ' + ctr.counter.opponent.name, sub: ctr.counter.reasons.length + ' ajustes para tu rival de línea', icon: 'shield', build: ctr, counter: ctr.counter.opponent });
+  const same = (a, b) => JSON.stringify([a.start, a.core].map(l => (l || []).map(x => x.id))) === JSON.stringify([b.start, b.core].map(l => (l || []).map(x => x.id)));
+  if (!ctr || !same(ctr, rec)) push({ key: 'rec', name: 'Recomendada', sub: (rec.archetypeName || 'Build base') + ' · verificada en el parche', icon: 'check', build: rec });
   // Tu build
   const mine = myItemsFor(c, r);
   if (mine) {
@@ -568,68 +620,111 @@ async function setSpells({ a, b }) {
 
 // ------------- Explorador de la pantalla de carga: rango, fortalezas y debilidades -------------
 const scoutCache = new Map(); // puuid → { at, data }
-async function scoutPlayer(p) {
+// Rango y nivel (rápido: 2 consultas). Lo pesado (historial) va aparte para que la pantalla de carga se llene pronto.
+async function scoutQuick(p, queueId) {
   const base = { riotId: p.riotId || '', champion: lite(champByKey(p.championId)), position: (p.selectedPosition || '').toUpperCase(), puuid: p.puuid, isMe: !!p.isMe };
-  if (!p.puuid) return { ...base, hidden: true };
-  const c = scoutCache.get(p.puuid + ':' + p.championId);
-  if (c && Date.now() - c.at < 20 * 60 * 1000) return { ...base, ...c.data };
-  const [sum, ranked, games] = await Promise.all([
-    lcu.api.summonerByPuuid(p.puuid).catch(() => null),
-    lcu.api.rankedByPuuid(p.puuid).catch(() => null),
-    lcuMatches(p.puuid, 12, 6).catch(() => [])
-  ]);
+  if (!p.puuid) return { ...base, hidden: true, loading: false };
+  const c = scoutCache.get(p.puuid + ':' + p.championId + ':' + queueId);
+  if (c && Date.now() - c.at < 20 * 60 * 1000) return { ...base, ...c.data, loading: false, cached: true };
+  const [sum, ranked] = await Promise.all([lcu.api.summonerByPuuid(p.puuid).catch(() => null), lcu.api.rankedByPuuid(p.puuid).catch(() => null)]);
   const rk = rankedFromLcu(ranked);
+  // Se muestra el rango de la cola que estás jugando (Flex si es Flex); si no tiene, el otro
+  const flexFirst = Number(queueId) === 440;
+  const rank = flexFirst ? (rk.flex || rk.solo) : (rk.solo || rk.flex);
+  const rankQueue = !rank ? null : rank === rk.solo ? 'Solo/Dúo' : 'Flex';
+  const riotId = base.riotId || (sum ? (sum.gameName || sum.displayName || '') + (sum.tagLine ? '#' + sum.tagLine : '') : '');
+  const tags = [];
+  if (sum && sum.summonerLevel && sum.summonerLevel < 35) tags.push({ t: 'Cuenta nueva (nivel ' + sum.summonerLevel + ')', k: 'info' });
+  return { ...base, riotId, level: sum && sum.summonerLevel, rank: rank || null, rankQueue, tags, loading: true };
+}
+async function scoutHistory(p, quick, queueId) {
+  if (!p.puuid || quick.cached) return { ...quick, loading: false };
+  const games = await lcuMatches(p.puuid, 10, 3).catch(() => []);
   const matches = decorate(games).filter(g => !g.remake);
   const agg = matches.length ? A.aggregate(matches) : null;
   const onChamp = matches.filter(g => String(g.championId) === String(p.championId));
   const champWins = onChamp.filter(g => g.win).length;
-  const tags = [];
-  if (agg && agg.streak && agg.streak.count >= 3) tags.push({ t: (agg.streak.win ? 'Racha de ' : 'Racha de ') + agg.streak.count + (agg.streak.win ? ' victorias' : ' derrotas'), k: agg.streak.win ? 'good' : 'bad' });
-  if (matches.length >= 5 && onChamp.length === 0) tags.push({ t: 'No ha jugado este campeón últimamente', k: 'bad' });
-  else if (onChamp.length >= Math.max(4, matches.length * 0.5)) tags.push({ t: 'Main de ' + (base.champion ? base.champion.name : 'su campeón'), k: 'good' });
-  if (sum && sum.summonerLevel && sum.summonerLevel < 35) tags.push({ t: 'Cuenta nueva (nivel ' + sum.summonerLevel + ')', k: 'info' });
-  const riotId = base.riotId || (sum ? (sum.gameName || sum.displayName || '') + (sum.tagLine ? '#' + sum.tagLine : '') : '');
+  const tags = [...(quick.tags || [])];
+  if (agg && agg.streak && agg.streak.count >= 3) tags.unshift({ t: 'Racha de ' + agg.streak.count + (agg.streak.win ? ' victorias' : ' derrotas'), k: agg.streak.win ? 'good' : 'bad' });
+  if (matches.length >= 5 && onChamp.length === 0) tags.unshift({ t: 'No ha jugado este campeón últimamente', k: 'bad' });
+  else if (onChamp.length >= Math.max(4, matches.length * 0.5)) tags.unshift({ t: 'Main de ' + (quick.champion ? quick.champion.name : 'su campeón'), k: 'good' });
   const data = {
-    riotId, level: sum && sum.summonerLevel, rank: rk.solo || rk.flex || null, rankQueue: rk.solo ? 'Solo/Dúo' : rk.flex ? 'Flex' : null,
+    riotId: quick.riotId, level: quick.level, rank: quick.rank, rankQueue: quick.rankQueue,
     games: matches.length, winrate: agg ? agg.winrate : null, kda: agg && agg.avg ? agg.avg.kda : null,
     champGames: onChamp.length, champWr: onChamp.length ? champWins / onChamp.length : null,
     strengths: agg ? agg.strengths.slice(0, 3) : [], weaknesses: agg ? agg.weaknesses.slice(0, 3) : [],
-    exploit: agg && agg.exploit ? agg.exploit.slice(0, 2) : [], tags, private: !matches.length
+    exploit: agg && agg.exploit ? agg.exploit.slice(0, 2) : [], tags: tags.slice(0, 3), private: !matches.length
   };
-  scoutCache.set(p.puuid + ':' + p.championId, { at: Date.now(), data });
-  return { ...base, ...data };
+  scoutCache.set(p.puuid + ':' + p.championId + ':' + queueId, { at: Date.now(), data });
+  return { ...quick, ...data, loading: false };
+}
+// Mismo orden que la pantalla de carga de LoL: TOP, JUNGLA, MEDIO, TIRADOR, SOPORTE.
+const ROLE_ORDER = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+function normRole(r) { r = String(r || '').toUpperCase(); if (r === 'MID') return 'MIDDLE'; if (r === 'ADC' || r === 'BOT') return 'BOTTOM'; if (r === 'SUPPORT') return 'UTILITY'; return ROLE_ORDER.includes(r) ? r : ''; }
+function sortByRole(team) {
+  const C = require('./knowledge/champions');
+  const out = team.map(p => ({ ...p, _r: normRole(p.selectedPosition) }));
+  const seen = new Set();
+  for (const p of out) { if (p._r && !seen.has(p._r)) seen.add(p._r); else p._r = ''; }
+  // Rol vacío o repetido (normal en rivales): se prueba cada reparto posible y se queda el que mejor encaja
+  // (castigo/Aplastar = jungla; si no, los roles típicos de cada campeón).
+  const free = out.filter(p => !p._r); const roles = ROLE_ORDER.filter(r => !seen.has(r));
+  if (free.length && free.length <= roles.length) {
+    const fit = (p, r) => { if (p.smite) return r === 'JUNGLE' ? 10 : -5; if (r === 'JUNGLE' && free.some(x => x.smite)) return -5; const c = champByKey(p.championId); const rs = c ? C.rolesOf(c) : []; const i = rs.indexOf(r); return i < 0 ? 0 : 4 - Math.min(i, 3); };
+    let best = null; let bestScore = -1e9;
+    const perm = (i, used, acc, score) => {
+      if (i === free.length) { if (score > bestScore) { bestScore = score; best = acc.slice(); } return; }
+      for (const r of roles) if (!used.has(r)) { used.add(r); acc.push(r); perm(i + 1, used, acc, score + fit(free[i], r)); acc.pop(); used.delete(r); }
+    };
+    perm(0, new Set(), [], 0);
+    free.forEach((p, i) => { p._r = best[i]; });
+  }
+  out.sort((a, b) => (ROLE_ORDER.indexOf(a._r) + 1 || 9) - (ROLE_ORDER.indexOf(b._r) + 1 || 9));
+  return out.map(({ _r, ...p }) => ({ ...p, selectedPosition: _r || p.selectedPosition }));
 }
 async function startScout(session) {
   const gd = session && session.gameData; if (!gd) return;
   const gameId = gd.gameId; if (!gameId || (S.scout && S.scout.gameId === gameId)) return;
+  const queueId = (gd.queue && gd.queue.id) || 0;
   const meP = S.lcu.me && S.lcu.me.puuid;
   const t1 = gd.teamOne || []; const t2 = gd.teamTwo || [];
   const mineIsOne = t1.some(p => p.puuid === meP) || !t2.some(p => p.puuid === meP);
   const sel = gd.playerChampionSelections || [];
-  const champOf = (p) => p.championId || ((sel.find(x => (x.puuid && x.puuid === p.puuid) || (x.summonerInternalName && x.summonerInternalName === p.summonerInternalName)) || {}).championId) || 0;
-  const norm = (p) => ({ puuid: p.puuid, championId: champOf(p), selectedPosition: p.selectedPosition || p.position || '', riotId: p.gameName ? p.gameName + '#' + (p.tagLine || '') : (p.summonerName || ''), isMe: p.puuid === meP });
-  const allies = (mineIsOne ? t1 : t2).map(norm); const enemies = (mineIsOne ? t2 : t1).map(norm);
-  // si el cliente no trae los campeones aquí, usa los de la selección
+  const selOf = (p) => sel.find(x => (x.puuid && x.puuid === p.puuid) || (x.summonerInternalName && x.summonerInternalName === p.summonerInternalName)) || {};
+  const norm = (p) => { const s = selOf(p); return { puuid: p.puuid, championId: p.championId || s.championId || 0, selectedPosition: p.selectedPosition || p.position || '', smite: s.spell1Id === 11 || s.spell2Id === 11, riotId: p.gameName ? p.gameName + '#' + (p.tagLine || '') : (p.summonerName || ''), isMe: p.puuid === meP }; };
+  const allies = sortByRole((mineIsOne ? t1 : t2).map(norm)); const enemies = sortByRole((mineIsOne ? t2 : t1).map(norm));
+  // Partida nueva: el rival de la anterior no se queda en el overlay
+  if (S.lane) { S.lane = null; S._laneFor = null; emit('lane', null); }
   if (require('./store').get().settings.laneTips !== false) {
     const meS = allies.find(p => p.isMe);
     if (meS) { S._laneFor = null; buildLane(champByKey(meS.championId), (meS.selectedPosition || '').toUpperCase() || (S.champSelect && S.champSelect.myRole) || require('./store').get().settings.role, enemies.map(p => ({ champion: champByKey(p.championId), position: p.selectedPosition }))).catch(() => {}); }
   }
-  S.scout = { gameId, status: 'cargando', at: Date.now(), alliesTop: mineIsOne, myPos: ((allies.find(p => p.isMe) || {}).selectedPosition || '').toUpperCase(), allies: allies.map(p => ({ ...p, champion: lite(champByKey(p.championId)), loading: true })), enemies: enemies.map(p => ({ ...p, champion: lite(champByKey(p.championId)), loading: true })) };
+  const blank = (p) => ({ ...p, position: (p.selectedPosition || '').toUpperCase(), champion: lite(champByKey(p.championId)), loading: true });
+  S.scout = { gameId, queueId, status: 'cargando', at: Date.now(), alliesTop: mineIsOne, myPos: ((allies.find(p => p.isMe) || {}).selectedPosition || '').toUpperCase(), allies: allies.map(blank), enemies: enemies.map(blank) };
   emit('scout', S.scout);
-  require('./log').log('Analizando jugadores de la partida', gameId, 'aliados', allies.length, 'rivales', enemies.length, 'con puuid', [...allies, ...enemies].filter(p => p.puuid).length);
-  const jobs = [...enemies.map((p, i) => ['enemies', i, p]), ...allies.map((p, i) => ['allies', i, p])];
-  let idx = 0;
+  const L = require('./log');
+  L.log('Analizando jugadores de la partida', gameId, 'cola', queueId, 'aliados', allies.map(p => p.selectedPosition).join(','), 'rivales', enemies.map(p => p.selectedPosition).join(','));
+  const live = () => S.scout && S.scout.gameId === gameId;
+  // Fase 1: rango y nivel de los 10 a la vez → se ve en 1-2 s
+  const all = [...enemies.map((p, i) => ['enemies', i, p]), ...allies.map((p, i) => ['allies', i, p])];
+  const quick = await Promise.all(all.map(([, , p]) => scoutQuick(p, queueId).catch(e => ({ ...blank(p), error: e.message }))));
+  if (!live()) return;
+  all.forEach(([side, i], k) => { S.scout[side][i] = { ...S.scout[side][i], ...quick[k] }; });
+  S.scout.status = 'rangos'; emit('scout', S.scout);
+  L.log('Pantalla de carga: rangos listos en ' + (Date.now() - S.scout.at) + ' ms');
+  // Fase 2: historial reciente (4 a la vez, rivales primero)
+  let idx = 0; let lastEmit = 0;
   const worker = async () => {
-    while (idx < jobs.length) {
-      const [side, i, p] = jobs[idx++];
-      let r; try { r = await scoutPlayer(p); } catch (e) { r = { ...S.scout[side][i], error: e.message }; }
-      if (!S.scout || S.scout.gameId !== gameId) return;
-      S.scout[side][i] = { ...r, loading: false };
-      emit('scout', S.scout);
+    while (idx < all.length) {
+      const k = idx++; const [side, i, p] = all[k];
+      let r; try { r = await scoutHistory(p, quick[k], queueId); } catch (e) { r = { ...quick[k], loading: false, error: e.message }; }
+      if (!live()) return;
+      S.scout[side][i] = r;
+      if (Date.now() - lastEmit > 400) { lastEmit = Date.now(); emit('scout', S.scout); }
     }
   };
-  await Promise.all([worker(), worker(), worker()]);
-  if (S.scout && S.scout.gameId === gameId) { S.scout.status = 'listo'; emit('scout', S.scout); }
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  if (live()) { S.scout.status = 'listo'; emit('scout', S.scout); L.log('Pantalla de carga: todo listo en ' + (Date.now() - S.scout.at) + ' ms'); }
 }
 
 async function importItems(b) {
@@ -992,6 +1087,8 @@ async function buildLane(meC, role, enemies) {
   S.lane = coach.laneTips(dd.state, meC || null, opp, detail, rec);
   if (S.lane) { S.lane.role = role; S.lane.me = meC ? lite(meC) : null; }
   emit('lane', S.lane);
+  // Con el rival ya confirmado (posiciones reales), la build del overlay se ajusta contra él (si no fijaste otra)
+  if (meC && S._obArgs && S._obArgs.champId === meC.id) setOverlayBuild(meC.id, role || S._obArgs.role, enemies.filter(e => e.champion).map(e => e.champion.id));
   return S.lane;
 }
 async function laneFor({ me, opp }) {
@@ -1003,7 +1100,7 @@ async function laneFor({ me, opp }) {
 
 function setAutoImport(v) { S.autoImport = !!v; }
 module.exports = {
-  buildOptions,
+  buildOptions, pinOverlayBuild, currentOpponent, clockRunning: () => !!S._clockFor,
   goalsInfo, newGoal, idealPool, laneFor, getLane: () => S.lane || null,
   setAutoImport, champStats, champGuide, recordHistory, progress, postGameSummary, matchupNotes, saveMatchupNotes, refreshActiveNotes, styleBuild, randomRoll, importRunes, importSpells, importItems, STYLE_LIST: styles.STYLE_LIST,
   S, onEmit, pollLcu, pollLive, champSelectHover, setSpells, proBuildFor, metaStatus: () => META.status(), metaRefresh: () => { META.refresh(true); return META.status(); }, lpSummary, snapshotLP, timelineFor, muteTiltToday, speak, addTimer, removeTimer, clearTimers, buildFor, setOverlayBuild, draftSuggest,

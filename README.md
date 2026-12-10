@@ -67,6 +67,7 @@ En **pantalla completa** exclusiva, Windows dibuja el juego encima de todo y nin
 
 **Pestañas (v1.9):** Inicio · Draft · Campeones (Builds y runas, Randomizer, Guías y Notas) · Progreso · Jugadores · Ajustes. Ya no hay pestaña "En partida": durante el juego todo está en el overlay, y en la app aparece arriba de *Jugadores* como **Tu partida actual** (los 10 jugadores, tu rival de línea, peleas, timers y Flash).
 
+- **Gráficas sin estirar (v1.9.14):** las gráficas de Progreso (tu progreso, LP y el resumen de partida) se dibujan al tamaño real de la ventana, sin texto ni puntos deformados.
 - **Historial por rival (v1.9.13):** en Progreso ves contra qué campeones ganas y pierdes, cómo te fue en la línea (oro a los 15 min y muertes entre ustedes) y con qué campeón jugaste cada vez. La app completa sola tus partidas guardadas en segundo plano (nunca durante una partida). En la pantalla de carga, la tarjeta de tu rival dice cómo vas contra él.
 - **Resumen contra tu rival (v1.9.13):** al terminar la partida, además del resumen general, ves tu línea contra tu rival: diferencia de oro y súbditos a los 10 y 15 min, quién mató a quién, y KDA, súbditos, daño y oro de los dos.
 - **Runas y hechizos contra el rival (v1.9.13):** la build "Contra {rival}" sugiere runas secundarias y un hechizo según el rival; son opcionales y se activan con un botón.

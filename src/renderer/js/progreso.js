@@ -70,6 +70,16 @@ function renderPerfil() {
   call('stats:get').then(x => { st.stats = x; paintStats(); }).catch(() => {});
 }
 // ---- Registro de LP ----
+// Las gráficas se dibujan al tamaño real que ocupan (si no, el texto y los puntos se ven estirados)
+const CHART_W = {};
+function chartSize(key, w, h) { return { W: Math.max(240, Math.round(CHART_W[key] || w)), H: h }; }
+function fitChart(key, root, repaint) {
+  const svg = root && root.querySelector('svg[data-fit="' + key + '"]'); if (!svg) return;
+  const w = Math.round(svg.getBoundingClientRect().width);
+  if (w > 0 && Math.abs(w - (CHART_W[key] || 0)) >= 1) { CHART_W[key] = w; repaint(); }
+}
+let _fitT = null;
+window.addEventListener('resize', () => { clearTimeout(_fitT); _fitT = setTimeout(() => { if (current === 'perfil') { paintProgress(); paintLP(); } }, 150); });
 let lpQueue = 'solo';
 function paintLP() {
   const el = $('#lpBox'); if (!el) return;
@@ -81,9 +91,9 @@ function paintLP() {
   // gráfica
   const pts = q.series; let svg = '';
   if (pts.length >= 2) {
-    const W = 560, H = 120, P = 8; const min = Math.min(...pts.map(p => p.abs)); const max = Math.max(...pts.map(p => p.abs)); const span = Math.max(40, max - min);
+    const { W, H } = chartSize('lp', 560, 120); const P = 8; const min = Math.min(...pts.map(p => p.abs)); const max = Math.max(...pts.map(p => p.abs)); const span = Math.max(40, max - min);
     const xy = pts.map((p, i) => [P + i * (W - 2 * P) / (pts.length - 1), H - P - (p.abs - min) / span * (H - 2 * P)]);
-    svg = `<svg viewBox="0 0 ${W} ${H}" class="lp-chart" preserveAspectRatio="none"><defs><linearGradient id="lpg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="rgba(200,170,110,.35)"/><stop offset="1" stop-color="rgba(200,170,110,0)"/></linearGradient></defs>
+    svg = `<svg viewBox="0 0 ${W} ${H}" class="lp-chart" data-fit="lp"><defs><linearGradient id="lpg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="rgba(200,170,110,.35)"/><stop offset="1" stop-color="rgba(200,170,110,0)"/></linearGradient></defs>
       <path d="M${xy.map(p => p.join(',')).join(' L')} L${xy[xy.length - 1][0]},${H} L${xy[0][0]},${H} Z" fill="url(#lpg)"/><polyline points="${xy.map(p => p.join(',')).join(' ')}" fill="none" stroke="#e4c57c" stroke-width="2"/>
       ${xy.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="#0b121d" stroke="#e4c57c"><title>${esc(pts[i].label)}</title></circle>`).join('')}</svg>`;
   }
@@ -97,6 +107,7 @@ function paintLP() {
     ${svg ? `<div style="margin-top:12px">${svg}</div>` : '<div class="muted small" style="margin-top:10px">La gráfica aparece después de tu siguiente partida clasificatoria.</div>'}
     ${q.games.length ? `<div class="row small" style="margin-top:8px;gap:6px">Últimas: ${q.games.slice(-10).map(g => `<span class="lpg ${g.win ? 'w' : 'l'}" title="${new Date(g.at).toLocaleString('es-MX')}">${sign(g.delta)}</span>`).join('')}</div>` : ''}</div>`;
   $$('[data-lpq]', el).forEach(b => b.onclick = () => { lpQueue = b.dataset.lpq; paintLP(); });
+  fitChart('lp', el, paintLP);
 }
 const METRICS = [['csMin', 'CS/min', false], ['visMin', 'Visión/min', false], ['deaths', 'Muertes', true], ['kda', 'KDA', false], ['kp', 'Participación %', false], ['winrate', '% victorias', false]];
 let progMetric = 'csMin';
@@ -108,7 +119,7 @@ function paintProgress() {
   const goal = pr.bench[key];
   const vals = pts.map(p => p.v).concat(goal != null ? [goal] : []);
   const max = Math.max(...vals, 1) * 1.15; const min = Math.min(0, ...vals);
-  const W = 760, H = 210, padL = 40, padB = 26, n = pr.weeks.length;
+  const { W, H } = chartSize('prog', 760, 220); const padL = 40, padB = 26, n = pr.weeks.length;
   const x = (i) => padL + (i / (n - 1)) * (W - padL - 14);
   const y = (v) => H - padB - ((v - min) / (max - min)) * (H - padB - 14);
   const path = pts.map((p, j) => (j ? 'L' : 'M') + x(p.i).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ');
@@ -118,7 +129,7 @@ function paintProgress() {
   if (first && last && first !== last) { const d = last.v - first.v; const good = lowerBetter ? d < 0 : d > 0; trend = `<span class="tag ${Math.abs(d) < 0.05 ? '' : good ? 'green' : 'red'}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${Math.abs(d).toFixed(key === 'kp' || key === 'winrate' ? 0 : 2)} desde la primera semana con datos</span>`; }
   box.innerHTML = `<div class="card fade-in" style="margin-bottom:16px"><div class="row between"><div><div class="eyebrow">Últimas 12 semanas · ${pr.totalGames} partidas guardadas${pr.roleName ? ' · rol principal ' + esc(pr.roleName) : ''}</div><h3 style="margin:0">Tu progreso</h3></div>${trend}</div>
     <div class="chips" style="margin:12px 0">${METRICS.map(m => `<button class="chip ${m[0] === key ? 'on' : ''}" data-pm="${m[0]}">${m[1]}</button>`).join('')}</div>
-    <svg viewBox="0 0 ${W} ${H}" class="prog-svg" preserveAspectRatio="none">
+    <svg viewBox="0 0 ${W} ${H}" class="prog-svg" data-fit="prog">
       <defs><linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c8aa6e" stop-opacity=".35"/><stop offset="1" stop-color="#c8aa6e" stop-opacity="0"/></linearGradient></defs>
       ${[0, 0.25, 0.5, 0.75, 1].map(t => { const v = min + (max - min) * t; return `<line x1="${padL}" x2="${W - 10}" y1="${y(v)}" y2="${y(v)}" class="grid-l"/><text x="${padL - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${v.toFixed(key === 'kp' || key === 'winrate' ? 0 : 1)}</text>`; }).join('')}
       ${goal != null ? `<line x1="${padL}" x2="${W - 10}" y1="${y(goal)}" y2="${y(goal)}" class="goal-l"/><text x="${W - 12}" y="${y(goal) - 6}" class="ax goal-t" text-anchor="end">meta ${goal}</text>` : ''}
@@ -129,6 +140,7 @@ function paintProgress() {
     </svg>
     <div class="muted small">${label}${lowerBetter ? ' (más bajo es mejor)' : ''}. La línea punteada es la meta orientativa para tu rol. Cada punto es una semana.</div></div>`;
   $$('[data-pm]', box).forEach(b => b.onclick = () => { progMetric = b.dataset.pm; paintProgress(); });
+  fitChart('prog', box, paintProgress);
 }
 
 function paintStats() {
@@ -216,7 +228,7 @@ function duelHtml(t) {
   if (d.killsOnHim >= 2) tips.push(`Le ganaste ${d.killsOnHim} peleas directas: sigue presionándolo en tu próxima partida contra él.`);
   if (d.gd15 != null && d.gd15 >= 1000) tips.push('Saliste de la línea con buena ventaja de oro: bien jugado.');
   const r = d.record;
-  return `<div class="tl" style="margin-bottom:12px"><div class="row between"><b>Tu línea contra ${esc(o.name)}</b><span class="tag ${v[1]}">${v[0]}</span></div>
+  return `<div class="tl duel" style="margin-bottom:12px"><div class="row between"><b>Tu línea contra ${esc(o.name)}</b><span class="tag ${v[1]}">${v[0]}</span></div>
     <div class="row small" style="gap:14px;margin:8px 0">${d.gd10 != null ? `<span>Min 10: <b>${d.gd10 >= 0 ? '+' : ''}${d.gd10}</b> oro · <b>${d.csd10 >= 0 ? '+' : ''}${d.csd10}</b> súbditos</span>` : ''}${d.gd15 != null ? `<span>Min 15: <b>${d.gd15 >= 0 ? '+' : ''}${d.gd15}</b> oro · <b>${d.csd15 >= 0 ? '+' : ''}${d.csd15}</b> súbditos</span>` : ''}<span>Entre ustedes: <b>${d.killsOnHim}</b> asesinatos tuyos, <b>${d.deathsToHim}</b> suyos</span></div>
     <div class="grid g4" style="gap:8px">${cmp('KDA', d.me.k + '/' + d.me.d + '/' + d.me.a, d.them.k + '/' + d.them.d + '/' + d.them.a, null)}${cmp('Súbditos', d.me.cs, d.them.cs, d.me.cs >= d.them.cs)}${cmp('Daño', n(d.me.dmg), n(d.them.dmg), d.me.dmg >= d.them.dmg)}${cmp('Oro', n(d.me.gold), n(d.them.gold), d.me.gold >= d.them.gold)}</div>
     ${tips.map(x => `<div class="small" style="margin-top:6px">• ${x}</div>`).join('')}
@@ -226,7 +238,7 @@ function timelineHtml(t) {
   if (!t || !t.goldDiff || t.goldDiff.length < 3) return '';
   const row = (x) => { if (!x || !x.me) return ''; const o = x.opp; const d = (a, b) => b == null ? '' : `<small class="${a >= b ? 'up' : 'down'}">${a >= b ? '+' : ''}${a - b}</small>`;
     return `<div class="tl-row"><b>Min ${x.min}</b><span>Oro ${x.me.gold}${o ? ' ' + d(x.me.gold, o.gold) : ''}</span><span>Súbditos ${x.me.cs}${o ? ' ' + d(x.me.cs, o.cs) : ''}</span><span>Nivel ${x.me.level}${o ? ' ' + d(x.me.level, o.level) : ''}</span></div>`; };
-  const g = t.goldDiff; const W = 560, H = 110, P = 6; const m = Math.max(1500, ...g.map(x => Math.abs(x.diff)));
+  const g = t.goldDiff; const { W, H } = chartSize('tl', 560, 120); const P = 6; const m = Math.max(1500, ...g.map(x => Math.abs(x.diff)));
   const xy = g.map((x, i) => [P + i * (W - 2 * P) / (g.length - 1), H / 2 - x.diff / m * (H / 2 - P)]);
   const line = xy.map(p => p.join(',')).join(' ');
   const mark = (w, color) => w ? `<rect x="${xy[w.from][0]}" y="0" width="${xy[w.to][0] - xy[w.from][0]}" height="${H}" fill="${color}"/>` : '';
@@ -236,7 +248,7 @@ function timelineHtml(t) {
   if (t.flip) notes.push(`En el minuto ${t.flip} cambió quién iba ganando en oro.`);
   return `<div class="tl"><div class="row between"><b>${t.opp ? 'Tú contra ' + esc(t.opp.name) + ' (tu rival de línea)' : 'Tu partida minuto a minuto'}</b><span class="muted small">Diferencia de oro de tu equipo</span></div>
     ${row(t.at10)}${row(t.at15)}
-    <svg viewBox="0 0 ${W} ${H}" class="lp-chart" preserveAspectRatio="none">${mark(t.worst, 'rgba(255,97,112,.12)')}${mark(t.best, 'rgba(57,216,154,.12)')}<line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="rgba(255,255,255,.15)" stroke-dasharray="4 4"/><polyline points="${line}" fill="none" stroke="#e4c57c" stroke-width="2"/></svg>
+    <svg viewBox="0 0 ${W} ${H}" class="lp-chart" data-fit="tl">${mark(t.worst, 'rgba(255,97,112,.12)')}${mark(t.best, 'rgba(57,216,154,.12)')}<line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="rgba(255,255,255,.15)" stroke-dasharray="4 4"/><polyline points="${line}" fill="none" stroke="#e4c57c" stroke-width="2"/></svg>
     <div class="row between small muted"><span>Arriba: tu equipo iba ganando</span><span>Min ${g.length - 1}</span></div>
     ${notes.map(n => `<div class="small" style="margin-top:4px">• ${esc(n)}</div>`).join('')}</div>`;
 }
@@ -263,6 +275,7 @@ function showPostGame(pg) {
     </div>
     <div class="row" style="justify-content:flex-end"><button class="btn" id="pgNote">${U.svg('plus', 'width="14"')} Nota de matchup</button><button class="btn" id="pgProfile">Ver mi progreso</button><button class="btn gold" id="pgClose">Cerrar</button></div></div>`;
   m.classList.add('open');
+  requestAnimationFrame(() => fitChart('tl', m, () => { const old = m.querySelector('.tl:not(.duel)'); if (old) old.outerHTML = timelineHtml(pg.timeline); }));
   if (st.settings.sound) U.beep(g.win ? 'done' : 'soon', st.settings.volume);
   $('#pgClose').onclick = () => m.classList.remove('open');
   $('#pgProfile').onclick = () => { m.classList.remove('open'); st.profile = null; go('perfil'); };

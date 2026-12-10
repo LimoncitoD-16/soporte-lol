@@ -37,7 +37,7 @@ const DEFAULTS = {
     loadingLayout: { top: 37.5, bottom: 86, width: 75, gap: 2.1 },
     loadingCapture: true,
     onboarded: false,
-    overlayLayout: { size: 'normal', sections: { rival: true, goal: true, fight: true, scout: true, draft: true, champ: true, runes: true, build: true, skill: true, notes: true, timers: true, quick: true } },
+    overlayLayout: { size: 'normal', sections: { rival: true, goal: true, fight: true, scout: true, draft: true, champ: true, runes: true, build: true, buy: true, skill: true, notes: true, timers: true, quick: true } },
     autoStart: true,
     openWithLol: 'ventana',
     favorites: {},

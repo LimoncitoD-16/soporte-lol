@@ -85,6 +85,7 @@ function wireEvents() {
   window.lol.on('autoImported', (msgs) => U.toast('Importación automática:<br>' + msgs.map(esc).join('<br>')));
   window.lol.on('perf', (on) => document.body.classList.toggle('perf', !!on));
   window.lol.on('postGame', (pg) => { call('stats:get').then(x => { st.stats = x; }).catch(() => {}); st.lastPostGame = pg; showPostGame(pg); st.profile = null; renderHome(); });
+  window.lol.on('statsUpdated', () => { call('stats:get').then(x => { st.stats = x; if (current === 'perfil') paintStats(); }).catch(() => {}); });
   window.lol.on('matchupNotes', (l) => { st.mnotes = l; renderMnotes(); });
   window.lol.on('update', (u) => { const had = st.update && st.update.available; st.update = u; renderHome(); if (current === 'ajustes') renderAjustes(); if (u.available && !had) U.toast('Hay una versión nueva de Soporte LoL (' + esc(u.available.version) + '). Ve a Inicio para actualizar.'); });
   window.lol.on('updateProgress', (pct) => { const b = $('#updBtn'); if (b) b.textContent = 'Descargando… ' + pct + '%'; });

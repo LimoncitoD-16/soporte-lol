@@ -40,8 +40,33 @@ app.on('second-instance', (_e, argv, _cwd, data) => {
 });
 app.setAppUserModelId('com.cesar.soportelol');
 
+// La partida en vivo se manda por partes: solo lo que cambió desde el último envío a cada ventana
+// (la ventana reconstruye el objeto completo; ver preload.js). Menos trabajo mientras juegas.
+const liveSent = new Map();          // id de ventana -> { key: json }
+function liveDiff(wc, lg) {
+  if (!wc.__lvHook) { wc.__lvHook = true; wc.on('did-start-loading', () => liveSent.delete(wc.id)); wc.once('destroyed', () => liveSent.delete(wc.id)); }
+  const prev = liveSent.get(wc.id);
+  const cur = {}; for (const k of Object.keys(lg)) cur[k] = JSON.stringify(lg[k]);
+  liveSent.set(wc.id, cur);
+  if (!prev) return null;
+  const set = {}; const del = []; let n = 0;
+  for (const k of Object.keys(cur)) if (cur[k] !== prev[k]) { set[k] = lg[k]; n++; }
+  for (const k of Object.keys(prev)) if (!(k in cur)) { del.push(k); n++; }
+  return { set, del, n };
+}
 function broadcast(name, payload) {
-  for (const w of [mainWin, overlayWin, loadWin]) if (w && !w.isDestroyed()) w.webContents.send('evt', name, payload);
+  for (const w of [mainWin, overlayWin, loadWin]) {
+    if (!w || w.isDestroyed()) continue;
+    const wc = w.webContents;
+    if (name === 'liveGame') {
+      if (!payload) { liveSent.delete(wc.id); wc.send('evt', 'liveGame', null); continue; }
+      const d = liveDiff(wc, payload);
+      if (!d) wc.send('evt', 'liveGame', payload);
+      else if (d.n) wc.send('evt', 'liveGame:patch', { set: d.set, del: d.del });
+      continue;
+    }
+    wc.send('evt', name, payload);
+  }
 }
 svc.onEmit((name, payload) => {
   broadcast(name, payload);
@@ -116,23 +141,54 @@ function createLoadWin() {
 }
 // Captura de pantalla de la pantalla de carga (para revisar que los recuadros caigan sobre las tarjetas).
 // Se guardan en la carpeta de datos de la app → capturas (solo las últimas 3 partidas).
+// Brillo medio de una imagen (0-255) para descartar capturas negras o de transición
+function brightness(img) {
+  try { const bmp = img.toBitmap(); let sum = 0; let n = 0; for (let i = 0; i < bmp.length; i += 4 * 97) { sum += (bmp[i] + bmp[i + 1] + bmp[i + 2]) / 3; n++; } return n ? sum / n : 0; } catch { return 0; }
+}
+function saveCapture(img, tag) {
+  const dir = path.join(app.getPath('userData'), 'capturas'); fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const file = path.join(dir, `carga-${stamp}-${tag}.jpg`);
+  fs.writeFileSync(file, img.toJPEG(88));
+  const all = fs.readdirSync(dir).filter(f => f.startsWith('carga-')).sort();
+  for (const f of all.slice(0, Math.max(0, all.length - 6))) { try { fs.unlinkSync(path.join(dir, f)); } catch { /* nada */ } }
+  L.log('Captura de la pantalla de carga: ' + file);
+  return file;
+}
+async function grab(types, small) {
+  const { desktopCapturer } = require('electron');
+  const d = screen.getPrimaryDisplay();
+  const size = small ? { width: 320, height: 180 } : { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
+  const srcs = await desktopCapturer.getSources({ types, thumbnailSize: size });
+  if (types[0] === 'window') return srcs.find(x => /League of Legends \(TM\) Client/i.test(x.name)) || null;
+  return srcs.find(x => String(x.display_id) === String(d.id)) || srcs[0] || null;
+}
 async function captureScreen(tag) {
   try {
-    const { desktopCapturer } = require('electron');
-    const d = screen.getPrimaryDisplay();
-    const size = { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
-    const srcs = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
-    const src = srcs.find(x => String(x.display_id) === String(d.id)) || srcs[0];
+    const src = await grab(['screen']);
     if (!src || src.thumbnail.isEmpty()) return null;
-    const dir = path.join(app.getPath('userData'), 'capturas'); fs.mkdirSync(dir, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const file = path.join(dir, `carga-${stamp}-${tag}.jpg`);
-    fs.writeFileSync(file, src.thumbnail.toJPEG(88));
-    const all = fs.readdirSync(dir).filter(f => f.startsWith('carga-')).sort();
-    for (const f of all.slice(0, Math.max(0, all.length - 6))) { try { fs.unlinkSync(path.join(dir, f)); } catch { /* nada */ } }
-    L.log('Captura de la pantalla de carga: ' + file);
-    return file;
+    return saveCapture(src.thumbnail, tag);
   } catch (e) { L.log('Captura falló: ' + e.message); return null; }
+}
+// Espera a que la ventana del juego exista y tenga imagen (no la negra de transición). Revisa con miniaturas
+// pequeñas para no gastar; devuelve true si la encontró.
+async function waitGameWindow(gameId, maxMs) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < maxMs) {
+    if (svc.clockRunning() || loadDoneFor === gameId) return false;
+    try { const w = await grab(['window'], true); if (w && !w.thumbnail.isEmpty() && brightness(w.thumbnail) > 14) return true; } catch { return false; }
+    await new Promise(r => setTimeout(r, 800));
+  }
+  return false;
+}
+// Captura "limpia": SOLO la ventana del juego, así los recuadros de la app no salen encima
+async function captureGameClean() {
+  try {
+    const w = await grab(['window']);
+    if (w && !w.thumbnail.isEmpty() && brightness(w.thumbnail) > 14) return saveCapture(w.thumbnail, 'limpia');
+    L.log('Captura limpia: la ventana del juego salió negra (¿pantalla completa exclusiva?)');
+  } catch (e) { L.log('Captura del juego falló: ' + e.message); }
+  return null;
 }
 function lastCleanCapture() {
   try { const dir = path.join(app.getPath('userData'), 'capturas'); const f = fs.readdirSync(dir).filter(x => /-limpia\.jpg$/.test(x)).sort().pop(); return f ? path.join(dir, f) : null; } catch { return null; }
@@ -149,15 +205,18 @@ function onScoutForLoading(sc) {
     // El overlay normal se aparta mientras ves la pantalla de carga (vuelve solo al empezar la partida)
     if (overlayVisible()) { overlayWin.hide(); loadHidOverlay = true; }
     loadShownAt = Date.now(); loadWin.webContents.send('evt', 'scout', sc); loadWin.showInactive(); loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); L.log('Pantalla de carga: mostrando jugadores'); };
-  // Primero una captura "limpia" de la pantalla de carga y luego otra con los recuadros encima
+  // Se muestra de inmediato; las capturas (sin y con recuadros) se toman cuando el juego ya tiene imagen
   const go = async () => {
-    if (store.get().settings.loadingCapture !== false && loadCapturedFor !== sc.gameId) {
+    // Se espera a que el juego ya esté en pantalla (hasta 20 s) para no tapar el cliente o el escritorio
+    const found = await waitGameWindow(sc.gameId, 20000);
+    if (svc.clockRunning() || loadDoneFor === sc.gameId) return;
+    if (!found) L.log('Pantalla de carga: no vi la ventana del juego, se muestra igual');
+    if (found && store.get().settings.loadingCapture !== false && loadCapturedFor !== sc.gameId) {
       loadCapturedFor = sc.gameId;
-      await new Promise(r => setTimeout(r, 1200));
-      if (svc.clockRunning() || loadDoneFor === sc.gameId) return;
-      await captureScreen('limpia');
+      await new Promise(r => setTimeout(r, 1200));     // que termine de dibujar las tarjetas
+      const ok = await captureGameClean();
       show();
-      setTimeout(() => { if (loadWin && loadWin.isVisible()) captureScreen('con-recuadros'); }, 3000);
+      if (ok) setTimeout(() => { if (loadWin && loadWin.isVisible()) captureScreen('con-recuadros'); }, 2000);
     } else show();
   };
   if (loadWin.webContents.isLoading()) loadWin.webContents.once('did-finish-load', go); else go();
@@ -412,6 +471,7 @@ function setupIpc() {
   ipcMain.handle('coach:lane', safe(async (q) => q ? svc.laneFor(q) : svc.getLane()));
   ipcMain.handle('tilt:mute', safe(async () => svc.muteTiltToday()));
   ipcMain.handle('stats:get', safe(async () => svc.champStats()));
+  ipcMain.handle('rivals:get', safe(async () => svc.rivalHistory()));
   ipcMain.handle('shortcut:check', safe(async (acc) => keys.checkConflict(acc)));
   ipcMain.handle('shortcut:suspend', safe(async () => { suspendShortcuts(); return true; }));
   ipcMain.handle('shortcut:resume', safe(async () => { hook.pause(false); return registerShortcuts(); }));
@@ -517,9 +577,13 @@ app.whenReady().then(async () => {
   setInterval(async () => { const before = dd.state.version; await dd.refresh(store.get().settings.lang); if (dd.state.version !== before || Date.now() - dd.state.loadedAt < 5000) broadcast('dd', dd.clientData()); }, 6 * 3600 * 1000);
 
   // Bucles de detección (cliente y partida)
-  const lcuLoop = async () => { await svc.pollLcu(); setTimeout(lcuLoop, svc.S.lcu.phase === 'ChampSelect' ? 1000 : 3000); };
-  const liveLoop = async () => { await svc.pollLive(store.get().settings).catch(() => {}); setTimeout(liveLoop, svc.S.liveGame ? 2000 : 4000); };
+  // En partida: cada 1 s el primer minuto (para quitar la pantalla de carga justo al empezar), luego cada 2 s.
+  // El cliente (LCU) casi no cambia durante la partida: se revisa cada 5 s.
+  const lcuLoop = async () => { await svc.pollLcu(); const ph = svc.S.lcu.phase; setTimeout(lcuLoop, ph === 'ChampSelect' ? 1000 : ph === 'InProgress' ? 5000 : 3000); };
+  const liveLoop = async () => { await svc.pollLive(store.get().settings).catch(() => {}); const lg = svc.S.liveGame; setTimeout(liveLoop, !lg ? 4000 : lg.gameTime < 60 ? 1000 : 2000); };
   setTimeout(lcuLoop, 800); setTimeout(liveLoop, 1500);
+  // Completa en segundo plano el rival de línea de tus partidas guardadas (nunca durante una partida)
+  setTimeout(() => svc.backfillRivals().catch(() => {}), 30000); setInterval(() => svc.backfillRivals().catch(() => {}), 60000);
 });
 
 app.on('before-quit', () => { quitting = true; L.log('Cerrando la app'); });

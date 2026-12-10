@@ -58,7 +58,12 @@ function fromLcu(g, puuid) {
   const teamKills = mates.length > 1 ? mates.reduce((a, p) => a + (p.stats ? p.stats.kills : 0), 0) : null;
   const lane = lcuRole(me, g);
   const enemies = g.participants.filter(p => p.teamId !== me.teamId).map(p => String(p.championId));
-  const opp = g.participants.find(p => p.teamId !== me.teamId && p.timeline && me.timeline && p.timeline.lane === me.timeline.lane && p.timeline.role === me.timeline.role);
+  // Rival de línea: el enemigo con tu mismo rol (calculado igual que el tuyo); si hay empate, el de tu misma línea
+  let opp = null;
+  if (g.participants.length > 2 && lane) {
+    const cands = g.participants.filter(p => p.teamId !== me.teamId && p.stats && lcuRole(p, g) === lane);
+    opp = cands.length === 1 ? cands[0] : cands.find(p => p.timeline && me.timeline && p.timeline.lane === me.timeline.lane) || null;
+  }
   return {
     id: String(g.gameId), source: 'cliente', queueId: g.queueId, queue: QUEUES[g.queueId] || ('Cola ' + g.queueId),
     creation: g.gameCreation, duration: g.gameDuration, win: !!s.win, remake: g.gameDuration < 300,

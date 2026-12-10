@@ -91,7 +91,7 @@ function clientData() {
   const champs = Object.values(state.champions).map(c => ({ id: c.id, key: c.key, name: c.name, title: c.title, tags: c.tags, info: c.info, partype: c.partype, image: c.image.full, roles: rolesOf(c) }));
   champs.sort((a, b) => a.name.localeCompare(b.name, 'es'));
   const items = {};
-  for (const [id, it] of Object.entries(state.items)) items[id] = { name: it.name, gold: it.gold && it.gold.total, image: it.image.full, plaintext: it.plaintext, tags: it.tags };
+  for (const [id, it] of Object.entries(state.items)) items[id] = { name: it.name, gold: it.gold && it.gold.total, image: it.image.full, plaintext: it.plaintext, tags: it.tags, from: it.from };
   const spells = {};
   for (const s of Object.values(state.spells)) spells[s.id] = { id: s.id, key: s.key, name: s.name, cooldown: s.cooldown && s.cooldown[0], image: s.image.full, modes: s.modes };
   const runes = state.runes.map(t => ({ id: t.id, key: t.key, name: t.name, icon: t.icon, slots: t.slots.map(s => s.runes.map(r => ({ id: r.id, name: r.name, icon: r.icon, shortDesc: r.shortDesc }))) }));

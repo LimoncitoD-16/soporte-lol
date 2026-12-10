@@ -91,9 +91,19 @@ function buildProgress() {
   const gold = O.live ? O.live.myGold : null;
   return { b, owned, next, swap, buy, gold, done: b.core.filter(i => owned.has(String(i.id))).length };
 }
+// Lo que de verdad te falta pagar: el precio menos los componentes que ya tienes en el inventario
+function remainingCost(it) {
+  const all = U.dd && U.dd.items; const total = (all && all[String(it.id)] && all[String(it.id)].gold) || it.gold || 0;
+  if (!all) return total;
+  const m = me(); const inv = (m ? m.items : []).map(i => String(i.id));
+  let paid = 0;
+  const walk = (id) => { const x = all[String(id)]; for (const c of (x && x.from) || []) { const k = inv.indexOf(String(c)); if (k >= 0) { inv.splice(k, 1); paid += (all[String(c)] && all[String(c)].gold) || 0; } else walk(c); } };
+  walk(it.id);
+  return Math.max(0, total - paid);
+}
 function goldLine(it, gold) {
   if (!it || gold == null) return '';
-  const cost = it.gold || 0;
+  const cost = remainingCost(it);
   return gold >= cost ? `<span class="gold ok">¡Ya te alcanza! (${cost})</span>` : `<span class="gold">cuesta ${cost} · te faltan ${cost - gold}</span>`;
 }
 function secBuild() {
@@ -186,6 +196,14 @@ function secRival() {
   const v = l.verdict || {};
   return sec('rival', 'rival', 'Rival de línea', esc(l.opponent.name), `<div class="row" style="gap:8px;flex-wrap:nowrap;margin-bottom:6px">${c ? `<img class="icon sm" src="${U.champImg(c.image)}">` : ''}<div class="small ov-lv ${esc(v.k || 'even')}">${esc(v.t || '')}</div></div><ul class="ov-tips">${(l.tips || []).slice(0, 3).map(t => `<li>${esc(t)}</li>`).join('')}</ul>${l.record ? `<div class="small muted">${esc(l.record.text)}</div>` : ''}`);
 }
+// Aviso "Comprar ahora": cuando el oro ya alcanza para el siguiente objeto (o el que necesitas contra el que va fed)
+function secBuyNow() {
+  const p = buildProgress(); if (!p || !p.buy || p.gold == null || !O.live || O.live.gameTime < 90) return null;
+  const cost = remainingCost(p.buy); if (p.gold < cost) return null;
+  const vs = p.swap ? 'contra ' + esc(p.swap.vs) : O.build && O.build.counter ? 'de tu build contra ' + esc(O.build.counter.opponent.name) : 'de tu build';
+  const body = `<div class="row" style="gap:8px;flex-wrap:nowrap">${iimg(p.buy, 'icon')}<div style="min-width:0"><b>${esc(p.buy.name)}</b><div class="small">${vs} · <span class="gold ok">te sobran ${p.gold - cost}</span></div></div></div>`;
+  return sec('buy', 'buy', 'Comprar ahora', '', body, 'key');
+}
 function secDead() {
   const p = buildProgress();
   const body = `<div class="dead"><div class="muted small">Reapareces en</div><div class="t" id="ovRespawn">--</div></div>
@@ -204,7 +222,7 @@ function render() {
   if (ph === 'seleccion') list = [secGoal(), secDraft(), secChamp(), secBuild(), secNotes()];
   else if (ph === 'carga') list = [secRival(), scoutHere ? secScout() : null, secGoal(), secChamp(), secNotes()];
   else if (ph === 'muerto') list = [secDead(), secFight(true), secTimers(), secGoal(), secNotes()];
-  else if (ph === 'partida') list = [secGoal(), O.live.gameTime < 240 ? secRival() : null, secFight(), secBuild(), secSkill(), secTimers(), secNotes(), secQuick()];
+  else if (ph === 'partida') list = [secBuyNow(), secGoal(), O.live.gameTime < 240 ? secRival() : null, secFight(), secBuild(), secSkill(), secTimers(), secNotes(), secQuick()];
   else list = [secChamp(), secTimers(), secQuick()];
   if (scoutHere && O.live && O.live.gameTime < 150 && O.scout && ph === 'partida') list.splice(2, 0, secScout());
   list = list.filter(Boolean);
@@ -227,7 +245,7 @@ function renderMini(ph) {
   const parts = [];
   if (ph === 'seleccion' && O.draft) { const b = O.draft.bans[0]; const p = O.draft.picks[0]; if (b && !(O.cs.myBan && O.cs.myBan.done)) parts.push(`<span class="m">${cimg(b.id, '')}Banea ${esc(b.name)}</span>`); if (p && !(O.cs.myPick && O.cs.myPick.done)) parts.push(`<span class="m">${cimg(p.id, '')}Elige ${esc(p.name)}</span>`); }
   else if (O.live) {
-    const p = buildProgress(); if (p && p.buy) parts.push(`<span class="m">${iimg(p.buy)}${p.gold != null && p.gold >= (p.buy.gold || 0) ? '<span class="gold ok">¡Ya!</span>' : `<span class="gold">${Math.max(0, (p.buy.gold || 0) - (p.gold || 0))}</span>`}</span>`);
+    const p = buildProgress(); if (p && p.buy) parts.push(`<span class="m">${iimg(p.buy)}${p.gold != null && p.gold >= remainingCost(p.buy) ? '<span class="gold ok">¡Ya!</span>' : `<span class="gold">${Math.max(0, remainingCost(p.buy) - (p.gold || 0))}</span>`}</span>`);
     const f = O.live.fight; if (f && f.focus) parts.push(`<span class="m">${cimg(f.focus.id, '')}${esc(f.focus.name)}</span>`);
     const m = me(); if (m && m.dead) parts.push(`<span class="m" style="color:#ffb3bb" id="miniDead">Muerto</span>`);
   }

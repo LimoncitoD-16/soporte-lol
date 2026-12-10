@@ -147,6 +147,23 @@ function bindImport(root, b) {
   });
 }
 
+// Runas y hechizos opcionales de la build "Contra {rival}": se activan con un botón, no solos
+function altHtml(b) {
+  const c = b.counter; const a = c && c.alt; if (!a || (!a.runes && !a.spells)) return '';
+  const on = b._alt || {};
+  const row = (k, label, why) => `<div class="row" style="justify-content:space-between;gap:12px;margin-top:8px"><div><b>${label}</b><div class="muted small">${esc(why)}</div></div><button class="btn sm ${on[k] ? 'primary' : ''}" data-alt="${k}">${on[k] ? '✓ Usando' : 'Usar'}</button></div>`;
+  return `<div class="card fade-in" style="margin-top:16px"><div class="eyebrow">Opcional · contra ${esc(c.opponent.name)}</div>
+    ${a.runes ? row('runes', 'Runas: ' + a.runes.runes.secondary.map(r => esc(r.name)).join(' + '), a.runes.why) : ''}
+    ${a.spells ? row('spells', 'Hechizos: ' + a.spells.spells.map(x => esc(x.name)).join(' + '), a.spells.why) : ''}
+    <div class="muted small" style="margin-top:8px">Si los activas, se importan y se mandan al overlay con el resto de la build.</div></div>`;
+}
+function withAlt(b, k) {
+  const base = b._orig || b; const on = { ...(b._alt || {}) }; on[k] = !on[k];
+  const a = base.counter.alt; const nb = { ...base, _orig: base, _alt: on };
+  if (on.runes && a.runes) nb.runes = a.runes.runes;
+  if (on.spells && a.spells) nb.spells = a.spells.spells;
+  return nb;
+}
 function buildCard(b, out, opts = {}) {
   if (!out) return;
   const v = b.verification;
@@ -161,6 +178,7 @@ function buildCard(b, out, opts = {}) {
     </div>
   </div>
   <div class="card fade-in" style="margin-top:16px">${importBar(b, 'impBar')}</div>
+  ${altHtml(b)}
   <div id="guideBox" style="margin-top:16px"><div class="skeleton" style="height:120px"></div></div>
   ${b.fit && b.fit.level !== 'alto' ? `<div class="banner" style="margin-top:16px">${U.svg('warn')}<div>${b.fit.notes.map(esc).join('<br>')}</div></div>` : ''}
   <div class="grid g2" style="margin-top:16px">
@@ -188,6 +206,10 @@ function buildCard(b, out, opts = {}) {
     ${!b.style && !b.random ? '<div class="muted small">Agrega rivales en el Draft para alternativas más precisas.</div>' : ''}
   </div>` : ''}`;
   bindImport(out, b);
+  out.querySelectorAll('[data-alt]').forEach(el => el.onclick = () => {
+    const nb = withAlt(b, el.dataset.alt); st.build.data = nb; buildCard(nb, out, opts);
+    const g = gameCtx(); if (g && g.champ === nb.champion.id) call('overlay:setCustom', nb).then(() => U.toast('Overlay actualizado.')).catch(() => {});
+  });
   const sb = out.querySelector('#bStar'); if (sb) sb.onclick = async () => { await toggleFav(b.champion.id, b.role); buildCard(b, out, opts); if (out.id === 'bOut') renderBuilds(); };
   const enemies = (!b.random && !b.style && st.build.useEnemies) ? st.draft.enemies.filter(Boolean) : [];
   call('guide:champ', { champ: b.champion.id, role: b.role, enemies }).then(g => { const box = out.querySelector('#guideBox'); if (box) box.innerHTML = guideCard(g); bindGuide(box); }).catch(() => { const box = out.querySelector('#guideBox'); if (box) box.innerHTML = ''; });

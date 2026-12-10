@@ -14,10 +14,11 @@ function card(p, enemy, myPos) {
   const r = p.rank;
   const color = r ? (U.TIER_COLOR || {})[r.tier] || '#c8aa6e' : '#7b8494';
   const rk = r ? `${esc(TIER[r.tier] || r.tier)} ${esc(r.division || '')}<small>${r.lp != null ? r.lp + ' LP' : ''}</small>` : 'Sin rango';
-  const season = r && r.wins + r.losses ? `<span class="ld-season">${pct(r.wins / (r.wins + r.losses))} · ${r.wins + r.losses} part.</span>` : '';
+  // El cliente no da las derrotas de los demás (llegan en 0): entonces solo se muestran las victorias
+  const season = !r || !(r.wins + r.losses) ? '' : r.losses || p.isMe ? `<span class="ld-season">${pct(r.wins / (r.wins + r.losses))} · ${r.wins + r.losses} part.</span>` : `<span class="ld-season">${r.wins} victorias</span>`;
   const champName = p.champion ? esc(p.champion.name) : 'su campeón';
   if (p.loading) return `<div class="${cls}">
-    ${p.isMe ? '<span class="ld-flag">Tú</span>' : isRival ? '<span class="ld-flag rv">Tu rival</span>' : ''}
+    ${p.isMe ? '<span class="ld-flag">Tú</span>' : isRival ? `<span class="ld-flag rv">Tu rival${p.vsMe ? ' · le llevas ' + p.vsMe.wins + 'V ' + (p.vsMe.games - p.vsMe.wins) + 'D' : ''}</span>` : ''}
     <div class="ld-top"><span class="ld-tier" style="--tc:${color}">${rk}</span>${season}</div>
     <div class="ld-name">${short(p.riotId)}</div>
     <div class="ld-line wait"><span class="ld-wait"><span></span><span></span><span></span></span> Revisando historial…</div></div>`;
@@ -29,7 +30,7 @@ function card(p, enemy, myPos) {
   const notes = enemy ? [...(p.exploit || []), ...(p.weaknesses || [])] : (p.strengths || []);
   const note = notes[0];
   return `<div class="${cls}">
-    ${p.isMe ? '<span class="ld-flag">Tú</span>' : isRival ? '<span class="ld-flag rv">Tu rival</span>' : ''}
+    ${p.isMe ? '<span class="ld-flag">Tú</span>' : isRival ? `<span class="ld-flag rv">Tu rival${p.vsMe ? ' · le llevas ' + p.vsMe.wins + 'V ' + (p.vsMe.games - p.vsMe.wins) + 'D' : ''}</span>` : ''}
     <div class="ld-top"><span class="ld-tier" style="--tc:${color}">${rk}</span>${season}</div>
     <div class="ld-name">${short(p.riotId)}</div>
     <div class="ld-line">${p.winrate != null ? `<b class="${p.winrate >= 0.55 ? 'good' : p.winrate < 0.45 ? 'bad' : ''}">${pct(p.winrate)}</b> en ${p.games} recientes` : ''}${p.kda != null ? ` · KDA ${p.kda.toFixed(1)}` : ''}</div>

@@ -145,6 +145,40 @@ function paintStats() {
     <div class="card"><h3>Contra campeones del equipo rival</h3><div class="grid g2"><div><div class="small" style="color:var(--win);margin-bottom:6px">Ganas más cuando está</div>${mlist(S2.bestTeam.filter(o => o.wr >= 0.5), 'Aún no hay suficientes partidas (mín. 3).')}</div><div><div class="small" style="color:var(--loss);margin-bottom:6px">Pierdes más cuando está</div>${mlist(S2.worstTeam.filter(o => o.wr < 0.5), 'Nada destacable todavía.')}</div></div><div class="muted small" style="margin-top:8px">Buenos candidatos para banear: los de la columna roja.</div></div>
   </div>`;
   $$('[data-sbuild]', box).forEach(b => b.onclick = () => { st.build.champ = b.dataset.sbuild; st.build.role = b.dataset.srole || null; st.build.style = null; go('builds'); loadBuild(); });
+  box.insertAdjacentHTML('beforeend', '<div id="rivBox"></div>');
+  call('rivals:get').then(r => { st.rivals = r; paintRivals(); }).catch(() => {});
+}
+
+// ---- Historial por rival de línea: contra quién ganas y pierdes, y con qué campeón
+const RIV = { filter: 'todos', q: '', open: null };
+const LANE_TXT = { ganada: ['Línea ganada', 'green'], perdida: ['Línea perdida', 'red'], pareja: ['Línea pareja', ''] };
+function paintRivals() {
+  const box = $('#rivBox'); const R = st.rivals; if (!box || !R) return;
+  let list = R.rivals;
+  if (RIV.filter === 'ganas') list = list.filter(o => o.wr > 0.5);
+  if (RIV.filter === 'pierdes') list = list.filter(o => o.wr < 0.5);
+  if (RIV.q) list = list.filter(o => o.champion.name.toLowerCase().includes(RIV.q.toLowerCase()));
+  const fdate = (t) => new Date(t).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+  const row = (o) => {
+    const ln = o.lanes; const lanes = ln.ganada + ln.perdida + ln.pareja;
+    const open = RIV.open === o.key;
+    return `<div class="riv ${open ? 'open' : ''}" data-riv="${o.key}" style="border-top:1px solid rgba(255,255,255,.06);padding:8px 0;cursor:pointer">
+      <div class="row">${champIcon(o.champion, 'xs')}<b class="ellipsis" style="flex:1">${esc(o.champion.name)}</b>
+        ${lanes ? `<span class="muted small">Línea: ${ln.ganada} ganada${ln.ganada === 1 ? "" : "s"} · ${ln.perdida} perdida${ln.perdida === 1 ? "" : "s"}</span>` : ''}
+        <span class="muted small" style="min-width:60px;text-align:right">${o.wins}V ${o.games - o.wins}D</span>
+        <span class="tag ${o.wr > 0.5 ? 'green' : o.wr < 0.5 ? 'red' : ''}">${Math.round(o.wr * 100)}%</span></div>
+      ${open ? `<div style="margin:8px 0 2px 30px">${o.list.map(g => `<div class="row small" style="margin-bottom:5px">${champIcon(g.champion, 'xs')}<span style="min-width:90px">${esc(g.champion ? g.champion.name : '?')}</span><span class="tag ${g.win ? 'green' : 'red'}">${g.win ? 'Victoria' : 'Derrota'}</span><span class="muted">${g.kills}/${g.deaths}/${g.assists}</span>${g.duel ? `<span class="tag ${LANE_TXT[g.duel.verdict][1]}">${LANE_TXT[g.duel.verdict][0]}</span>${g.duel.gd15 != null ? `<span class="muted">${g.duel.gd15 >= 0 ? '+' : ''}${g.duel.gd15} de oro al 15</span>` : ''}` : ''}<span class="spacer"></span><span class="muted">${fdate(g.creation)}</span></div>`).join('')}</div>` : ''}
+    </div>`;
+  };
+  box.innerHTML = `<div class="card fade-in" style="margin-bottom:16px"><div class="row between"><div><div class="eyebrow">${R.known} de tus partidas con rival conocido</div><h3 style="margin:2px 0 0">Historial por rival</h3></div>
+      <div class="row"><input class="input" id="rivQ" placeholder="Buscar campeón…" value="${esc(RIV.q)}" style="width:170px">
+      ${[['todos', 'Todos'], ['ganas', 'Les ganas'], ['pierdes', 'Te ganan']].map(([k, n]) => `<button class="btn sm ${RIV.filter === k ? 'primary' : ''}" data-rivf="${k}">${n}</button>`).join('')}</div></div>
+    ${R.pending ? `<div class="muted small" style="margin-top:6px">Revisando ${R.pending} partidas más en segundo plano para saber contra quién jugaste (nunca durante una partida).</div>` : ''}
+    <div style="margin-top:10px">${list.length ? list.map(row).join('') : '<div class="muted small">Todavía no hay partidas con rival conocido.</div>'}</div>
+    <div class="muted small" style="margin-top:8px">Toca un rival para ver con qué campeón jugaste contra él. "Línea" = cómo te fue en tu línea (oro a los 15 min y muertes entre ustedes).</div></div>`;
+  $$('[data-rivf]', box).forEach(b => b.onclick = () => { RIV.filter = b.dataset.rivf; paintRivals(); });
+  $$('[data-riv]', box).forEach(b => b.onclick = () => { RIV.open = RIV.open === b.dataset.riv ? null : b.dataset.riv; paintRivals(); });
+  const q = $('#rivQ'); if (q) { q.oninput = (e) => { RIV.q = e.target.value; const pos = e.target.selectionStart; paintRivals(); const n = $('#rivQ'); n.focus(); n.setSelectionRange(pos, pos); }; q.onclick = (e) => e.stopPropagation(); }
 }
 
 // ---- Resumen al terminar la partida
@@ -169,6 +203,24 @@ function sayIt({ text, voice, rate, volume }) {
   if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'es-MX';
   u.rate = rate || 1; u.volume = volume == null ? 1 : volume;
   speechSynthesis.speak(u);
+}
+// Resumen de tu línea contra tu rival (además del resumen general de la partida)
+function duelHtml(t) {
+  const d = t && t.duel; const o = t && t.opp; if (!d || !o) return '';
+  const v = LANE_TXT[d.verdict];
+  const cmp = (label, a, b, good) => `<div class="stat"><span>${label}</span><b>${a} <small class="muted">vs</small> ${b}</b>${good == null ? '' : `<small class="${good ? 'up' : 'down'}">${good ? 'mejor que él' : 'peor que él'}</small>`}</div>`;
+  const n = (x) => x.toLocaleString('es-MX');
+  const tips = [];
+  if (d.csd10 != null && d.csd10 <= -10) tips.push(`A los 10 min ibas ${Math.abs(d.csd10)} súbditos abajo: prioriza farmear tranquilo contra ${esc(o.name)}.`);
+  if (d.deathsToHim >= 2) tips.push(`${esc(o.name)} te mató ${d.deathsToHim} veces: revisa en Notas qué te funcionó y qué no.`);
+  if (d.killsOnHim >= 2) tips.push(`Le ganaste ${d.killsOnHim} peleas directas: sigue presionándolo en tu próxima partida contra él.`);
+  if (d.gd15 != null && d.gd15 >= 1000) tips.push('Saliste de la línea con buena ventaja de oro: bien jugado.');
+  const r = d.record;
+  return `<div class="tl" style="margin-bottom:12px"><div class="row between"><b>Tu línea contra ${esc(o.name)}</b><span class="tag ${v[1]}">${v[0]}</span></div>
+    <div class="row small" style="gap:14px;margin:8px 0">${d.gd10 != null ? `<span>Min 10: <b>${d.gd10 >= 0 ? '+' : ''}${d.gd10}</b> oro · <b>${d.csd10 >= 0 ? '+' : ''}${d.csd10}</b> súbditos</span>` : ''}${d.gd15 != null ? `<span>Min 15: <b>${d.gd15 >= 0 ? '+' : ''}${d.gd15}</b> oro · <b>${d.csd15 >= 0 ? '+' : ''}${d.csd15}</b> súbditos</span>` : ''}<span>Entre ustedes: <b>${d.killsOnHim}</b> asesinatos tuyos, <b>${d.deathsToHim}</b> suyos</span></div>
+    <div class="grid g4" style="gap:8px">${cmp('KDA', d.me.k + '/' + d.me.d + '/' + d.me.a, d.them.k + '/' + d.them.d + '/' + d.them.a, null)}${cmp('Súbditos', d.me.cs, d.them.cs, d.me.cs >= d.them.cs)}${cmp('Daño', n(d.me.dmg), n(d.them.dmg), d.me.dmg >= d.them.dmg)}${cmp('Oro', n(d.me.gold), n(d.them.gold), d.me.gold >= d.them.gold)}</div>
+    ${tips.map(x => `<div class="small" style="margin-top:6px">• ${x}</div>`).join('')}
+    ${r && r.games > 1 ? `<div class="muted small" style="margin-top:6px">Contra ${esc(o.name)} llevas ${r.wins}V ${r.games - r.wins}D en ${r.games} partidas.</div>` : ''}</div>`;
 }
 function timelineHtml(t) {
   if (!t || !t.goldDiff || t.goldDiff.length < 3) return '';
@@ -202,6 +254,7 @@ function showPostGame(pg) {
       <div class="stat"><span>Muertes</span><b>${g.deaths}</b>${cmp(g.deaths, a && a.deaths, true)}</div>
     </div>
     ${goalResultHtml(pg.goal)}
+    ${duelHtml(pg.timeline)}
     ${timelineHtml(pg.timeline)}
     <div class="grid g3" style="overflow:auto">
       <div><b style="color:var(--win)">Bien</b><ul class="clean list-good">${f.good.map(x => `<li>${esc(x)}</li>`).join('') || '<li class="muted">—</li>'}</ul></div>

@@ -239,10 +239,10 @@ function paintBot(r) {
 // ---- Pantalla de carga: rango, fortalezas y debilidades de los 10 jugadores ----
 function scoutRank(p) {
   if (p.hidden) return '<span class="muted small">Oculto</span>';
-  if (p.loading) return '<span class="muted small">Revisando…</span>';
+  if (p.loading && !('rank' in p)) return '<span class="muted small">Revisando…</span>';
   const r = p.rank; if (!r) return '<span class="tag">Sin rango</span>';
-  const wr = r.wins + r.losses ? Math.round(r.wins / (r.wins + r.losses) * 100) : 0;
-  return `<span class="rk" style="--c:${U.TIER_COLOR[r.tier] || '#c8aa6e'}">${esc(U.TIER_ES[r.tier] || r.tier)} ${esc(r.division || '')}</span><span class="muted small">${r.lp} LP · ${wr}%${p.rankQueue === 'Flex' ? ' (Flex)' : ''}</span>`;
+  const wr = r.losses || p.isMe ? (r.wins + r.losses ? Math.round(r.wins / (r.wins + r.losses) * 100) + '%' : '') : r.wins + ' victorias';
+  return `<span class="rk" style="--c:${U.TIER_COLOR[r.tier] || '#c8aa6e'}">${esc(U.TIER_ES[r.tier] || r.tier)} ${esc(r.division || '')}</span><span class="muted small">${r.lp} LP${wr ? ' · ' + wr : ''}${p.rankQueue === 'Flex' ? ' (Flex)' : ''}</span>`;
 }
 function scoutCard(p, enemy) {
   const c = p.champion;

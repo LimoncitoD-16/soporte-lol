@@ -97,12 +97,47 @@ function counterBuild(dd, base, me, opp) {
     b.start = b.start.map(x => [1055, 1056].includes(x.id) ? B.itemLite(dd, 1054) : x);
     reasons.push(`Escudo de Doran al inicio: ${opp.name} te va a pegar desde lejos; aguantas mejor la línea.`);
   }
-  if (!reasons.length && !keep.length) return null;
+  // 4) Runas y hechizos: opcionales (se ofrecen, no se cambian solos)
+  const alt = {};
+  try { const r = altRunes(dd, base, me, opp, kind); if (r) alt.runes = r; } catch { /* opcional */ }
+  try { const sp = altSpells(dd, base, me, opp, kind); if (sp) alt.spells = sp; } catch { /* opcional */ }
+  if (!reasons.length && !keep.length && !alt.runes && !alt.spells) return null;
   reasons.push(...keep);
   b.archetypeName = 'Contra ' + opp.name;
-  b.counter = { opponent: { id: opp.id, name: opp.name, image: opp.image.full }, reasons };
+  b.counter = { opponent: { id: opp.id, name: opp.name, image: opp.image.full }, reasons, alt };
   b.tips = [...reasons, ...(base.tips || [])].slice(0, 7);
   return b;
+}
+
+// Runas secundarias de Valor según cómo te hace daño el rival (fila 1-3 del árbol, dos filas distintas)
+const RESOLVE = 8400;
+function altRunes(dd, base, me, opp, kind) {
+  const r = base.runes; if (!r || r.primaryTree.id === RESOLVE) return null;
+  const burst = (opp.tags || []).includes('Assassin');
+  const poke = C.has('poke', opp) || (C.isRanged(opp) && !C.isRanged(me));
+  let pick = null; let why = '';
+  if (burst) { pick = [8473, 8451]; why = `Coraza Ósea + Crecimiento Excesivo: aguantas mejor el combo de ${opp.name}.`; }
+  else if (poke) { pick = [8444, 8453]; why = `Segundo Aire + Revitalizar: recuperas la vida que te quita ${opp.name} de lejos.`; }
+  else if (C.has('hardcc', opp)) { pick = [8429, 8242]; why = `Acondicionamiento + Inquebrantable: menos control y más resistencias contra ${opp.name}.`; }
+  else if (kind === 'tank' || kind === 'fighter') { pick = [8444, 8451]; why = `Segundo Aire + Crecimiento Excesivo: ganas los intercambios largos contra ${opp.name}.`; }
+  if (!pick) return null;
+  if (r.secondaryTree.id === RESOLVE && r.secondary.map(x => x.id).sort().join() === pick.slice().sort().join()) return null;
+  const page = [r.primaryTree.id, r.keystone.id, ...r.primary.map(x => x.id), RESOLVE, ...pick];
+  const runes = B.resolveRunes(dd, page);
+  return { runes, why };
+}
+// Hechizos: se conserva Destello (y Castigo en jungla); se cambia el otro según el rival
+function altSpells(dd, base, me, opp, kind) {
+  if (base.role === 'JUNGLE') return null;
+  const cur = (base.spells || []).map(s => s.id);
+  let want = null; let why = '';
+  if ((opp.tags || []).includes('Assassin') && kind !== 'tank') { want = 'SummonerExhaust'; why = `Extenuación: le cortas el combo a ${opp.name}.`; }
+  else if (base.role === 'BOTTOM' && C.has('hardcc', opp)) { want = 'SummonerBoost'; why = `Purificación: te quitas el control de ${opp.name}.`; }
+  else if (C.has('heal', opp) && !C.isRanged(me) && ['TOP', 'MIDDLE'].includes(base.role)) { want = 'SummonerDot'; why = `Ignición: le cortas la curación a ${opp.name} desde el nivel 1.`; }
+  if (!want || cur.includes(want) || !dd.spells[want]) return null;
+  const keep = cur.find(x => x === 'SummonerFlash') || cur[0];
+  const spells = B.resolveSpells(dd, [keep, want]);
+  return { spells, why };
 }
 
 module.exports = { counterBuild };

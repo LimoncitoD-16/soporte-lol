@@ -14,7 +14,7 @@ function attach(win, name) {
       await new Promise(r => setTimeout(r, 1500));
       const img = await win.webContents.capturePage();
       fs.writeFileSync(path.join(out, `${name}-${tabs[i] || 'x'}.png`), img.toPNG());
-      i++; if (name === 'main' && i < tabs.length) shot();
+      i++; if ((name === 'main' || name === 'overlay') && i < tabs.length) shot();
     };
     setTimeout(async () => {
       if (name === 'main' && process.env.SOPORTE_LOL_SCRIPT) await win.webContents.executeJavaScript(fs.readFileSync(process.env.SOPORTE_LOL_SCRIPT, 'utf8')).catch(e => fs.appendFileSync(path.join(out, 'console.log'), 'SCRIPT ' + e.message + '\n'));

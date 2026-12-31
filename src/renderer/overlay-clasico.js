@@ -77,7 +77,7 @@ function refreshDraft() {
     const me = cs.myChampion ? cs.myChampion.id : null;
     const allies = cs.myTeam.map(p => p.champion && p.champion.id).filter(Boolean);
     const enemies = cs.theirTeam.map(p => p.champion && p.champion.id).filter(Boolean);
-    const bans = [...cs.bans.my, ...cs.bans.their].map(b => b.id);
+    const bans = [...cs.bans.my, ...cs.bans.their].filter(Boolean).map(b => b.id);
     try { O.draft = await call('draft:suggest', { role, me, allies, enemies, bans }); } catch { O.draft = null; }
     paintOvDraft();
   }, 300);

@@ -32,12 +32,12 @@ window.GUIDES = [
     ]
   },
   {
-    id: 'baron', cat: 'Objetivos', level: 'Medio', icon: 'timer', title: 'Barón, Heraldo, Larvas y Atakhan',
+    id: 'baron', cat: 'Objetivos', level: 'Medio', icon: 'timer', title: 'Barón, Heraldo y Larvas',
     intro: 'Los objetivos neutrales grandes cambian el ritmo de la partida. Úsalos para algo concreto, no solo por tomarlos.',
     sections: [
+      { h: 'Cuándo sale cada uno (temporada 2026)', p: ['Primer dragón 5:00 · Larvas 8:00 · Heraldo 15:00 · Barón 20:00.', 'Las Larvas y el Heraldo salen una sola vez. El Dragón reaparece a los 5 minutos; el Barón y el Dragón Ancestral, a los 6.', 'Atakhan ya no existe en el juego. La app cuenta estos tiempos sola en el overlay.'] },
       { h: 'Larvas del Vacío y Heraldo', p: ['Las Larvas ayudan a derribar torres; tómalas si tus líneas de top y jungla tienen prioridad.', 'El Heraldo es mejor usarlo en una línea donde tu equipo pueda aprovechar las placas de torre.'] },
       { h: 'Barón Nashor', p: ['Hazlo después de ganar una pelea o de matar a 2 o más rivales (especialmente al jungla).', 'Antes de hacerlo, empuja las oleadas laterales para que el rival tenga que elegir.', 'Con el buff, empuja con oleadas en dos líneas a la vez; no entres a la base sin oleada.'] },
-      { h: 'Atakhan', p: ['Aparece según cómo se haya jugado la partida. Revisa en qué lado del río aparece y prepara visión allí.', 'Pelea por él como por un dragón importante: prioridad de líneas + visión.'] },
       { h: 'Regla de oro', p: ['Objetivo después de una ventaja (muertes, rival en base). Si nadie del rival ha muerto, piensa dos veces antes de arriesgar.'] }
     ]
   },

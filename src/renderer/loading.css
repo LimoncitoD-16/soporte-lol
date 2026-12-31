@@ -4,11 +4,12 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; font-family: 'Manrope', 'Segoe UI', sans-serif; color: #eef2f7; -webkit-user-select: none; user-select: none; }
 :root { --fs: clamp(10px, min(.7vw, 1.12vh), 16px); }
 /* Las tarjetas de la pantalla de carga de LoL van en 2 filas de 5. Cada recuadro se pone
-   sobre la parte baja de su tarjeta (donde va el nombre), para no tapar la cara del campeón. */
-.ld-row { position: absolute; left: 50%; transform: translateX(-50%); width: var(--ld-width, 75vw); display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--ld-gap, 2.1vw); z-index: 2; }
+   sobre la parte baja de su tarjeta (donde va el nombre), para no tapar la cara del campeón.
+   La posición guardada es el borde de ABAJO del recuadro: queda justo encima del nombre del aspecto, las runas y los hechizos. */
+.ld-row { position: absolute; left: 50%; transform: translate(-50%, -100%); align-items: end; width: var(--ld-width, 75vw); display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--ld-gap, 2.1vw); z-index: 2; }
 .ld-row.top { top: var(--ld-top, 37.5vh); }
 .ld-row.bottom { top: var(--ld-bottom, 86vh); }
-.ld-card { position: relative; font-size: var(--fs); line-height: 1.35; padding: .75em .85em .7em; border-radius: .7em; background: linear-gradient(180deg, rgba(6, 10, 20, .86), rgba(6, 10, 20, .93)); border: 1px solid rgba(200, 170, 110, .35); box-shadow: 0 .6em 1.6em -.6em rgba(0, 0, 0, .8); backdrop-filter: blur(6px); animation: pop .35s ease both; min-height: 7.5em; max-height: 12vh; }
+.ld-card { position: relative; font-size: var(--fs); line-height: 1.35; padding: .75em .85em .7em; border-radius: .7em; background: linear-gradient(180deg, rgba(6, 10, 20, .86), rgba(6, 10, 20, .93)); border: 1px solid rgba(200, 170, 110, .35); box-shadow: 0 .6em 1.6em -.6em rgba(0, 0, 0, .8); backdrop-filter: blur(6px); animation: pop .35s ease both; max-height: 12vh; }
 .ld-card.enemy { border-color: rgba(255, 97, 112, .38); }
 .ld-card.ally { border-color: rgba(80, 160, 255, .38); }
 .ld-card.me { border-color: #c8aa6e; box-shadow: 0 0 0 1px #c8aa6e, 0 .6em 1.6em -.6em rgba(0, 0, 0, .8); }

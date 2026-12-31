@@ -25,7 +25,7 @@ function renderAjustes() {
     </div>
     <div class="card fade-in"><div class="eyebrow">Overlay</div><h2>Estilo, tamaño y secciones</h2>
       <div class="row" style="margin-bottom:10px"><span class="muted small">Estilo:</span><div class="chips">${[['nuevo', 'Nuevo (cambia según el momento)'], ['clasico', 'Clásico']].map(([k, n]) => `<button class="chip ${(s.overlayStyle || 'nuevo') === k ? 'on' : ''}" data-ovstyle="${k}">${n}</button>`).join('')}</div></div>
-      <label class="row small" style="margin-bottom:10px"><span class="switch"><input type="checkbox" id="sOvMini" ${(s.overlayLayout || {}).mini ? 'checked' : ''}><span></span></span> Modo mini (una sola franja: siguiente ítem, prioridad y siguiente timer)</label>
+      <label class="row small" style="margin-bottom:10px"><span class="switch"><input type="checkbox" id="sOvMini" ${(s.overlayLayout || {}).mini ? 'checked' : ''}><span></span></span> Modo mini (siguiente objeto, tu objetivo, tu rival y el siguiente timer)</label>
       <div class="chips">${[['compacto', 'Compacto'], ['normal', 'Normal'], ['grande', 'Grande']].map(([k, n]) => `<button class="chip ${((s.overlayLayout || {}).size || 'normal') === k ? 'on' : ''}" data-ovsize="${k}">${n}</button>`).join('')}</div>
       <div class="grid g2" style="margin-top:10px;gap:4px">${[['goal', 'Objetivo de la partida'], ['rival', 'Tu rival de línea'], ['scout', 'Jugadores al cargar la partida'], ['fight', 'Peleas: prioridad e ítems'], ['draft', 'Draft (bans y picks)'], ['champ', 'Campeón y hechizos'], ['runes', 'Runas'], ['build', 'Build'], ['buy', 'Aviso «Comprar ahora»'], ['skill', 'Habilidades'], ['notes', 'Notas de matchup'], ['timers', 'Timers'], ['quick', 'Nota rápida']].map(([k, n]) => `<label class="row small"><input type="checkbox" data-ovsec="${k}" ${((s.overlayLayout || {}).sections || {})[k] !== false ? 'checked' : ''} style="accent-color:var(--gold)"> ${n}</label>`).join('')}</div></div>
   </div></section>
@@ -36,20 +36,20 @@ function renderAjustes() {
       <label class="row small" style="margin-top:10px">Esperar <select class="input" id="sAccDelay" style="width:90px">${[0, 1, 2, 3, 5, 8].map(n => `<option value="${n}" ${Number(s.autoAcceptDelay ?? 2) === n ? 'selected' : ''}>${n} s</option>`).join('')}</select> antes de aceptar</label></div>
     <div class="card fade-in"><div class="eyebrow">Al cargar la partida</div><h2>Pantalla de carga</h2>
       <label class="row small"><span class="switch"><input type="checkbox" id="sLoad" ${s.loadingScreen !== false ? 'checked' : ''}><span></span></span> Mostrar a los 10 jugadores sobre la pantalla de carga</label>
-      <div class="muted small" style="margin-top:8px;line-height:1.5">Rango, % de victorias, cómo le va con su campeón y una fortaleza (aliados) o debilidad (rivales) de cada uno, encima de su tarjeta. Aparece sola en la pantalla de carga y se quita sola al empezar la partida; no estorba al mouse. Si la apagas, los jugadores vuelven a salir en el overlay.</div>
+      <div class="muted small" style="margin-top:8px;line-height:1.5">Rango, % de victorias, cómo le va con su campeón y una fortaleza (aliados) o debilidad (rivales) de cada uno, encima de su tarjeta. Aparece sola en la pantalla de carga, se esconde si cambias a otra ventana y se quita sola al empezar la partida; no estorba al mouse. Si la apagas, los jugadores vuelven a salir en el overlay.</div>
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn sm gold" id="sLoadCal">${U.svg('edit', 'width="14"')} Acomodar recuadros</button><button class="btn sm" id="sLoadTest">${U.svg('eye', 'width="14"')} Ver ejemplo 8 s</button><button class="btn sm ghost" id="sLoadCaps">Ver capturas</button></div>
       <label class="row small" style="margin-top:10px"><span class="switch"><input type="checkbox" id="sLoadCap" ${s.loadingCapture !== false ? 'checked' : ''}><span></span></span> Tomar captura de cada pantalla de carga (para acomodar los recuadros)</label></div>
     <div class="card fade-in"><div class="eyebrow">Tu rival de línea</div><h2>Consejos contra tu rival</h2>
       <label class="row small"><span class="switch"><input type="checkbox" id="sLane" ${s.laneTips !== false ? 'checked' : ''}><span></span></span> Mostrar consejos contra tu rival de línea</label>
       <div class="muted small" style="margin-top:8px;line-height:1.5">Al fijar tu campeón (Draft), al cargar la partida (Jugadores) y los primeros minutos en el overlay: quién suele ganar la línea, cuánto tarda su definitiva y qué evitar contra él, con los consejos oficiales de Riot en español.</div></div>
     <div class="card fade-in"><div class="eyebrow">En partida</div><h2>Recordatorios en el overlay</h2>
-      ${[['wards', 'Poner guardias (cada 3 min)'], ['objectives', 'Objetivo en 1 minuto (con tus timers)'], ['gold', 'Tienes oro para tu siguiente ítem'], ['level6', 'Nivel 6: definitiva lista'], ['enemyItems', 'Cuando un rival completa un objeto'], ['sound', 'Sonido suave con cada recordatorio']].map(([k, n]) => `<label class="row" style="margin-top:8px"><span class="switch"><input type="checkbox" data-rem="${k}" ${(s.reminders || {})[k] !== false ? 'checked' : ''}><span></span></span> ${n}</label>`).join('')}
+      ${[['wards', 'Poner guardias (cada 3 min)'], ['objectives', 'Objetivo en 1 minuto (con tus timers)'], ['gold', 'Tienes oro para tu siguiente ítem'], ['sound', 'Sonido suave con cada recordatorio']].map(([k, n]) => `<label class="row" style="margin-top:8px"><span class="switch"><input type="checkbox" data-rem="${k}" ${(s.reminders || {})[k] !== false ? 'checked' : ''}><span></span></span> ${n}</label>`).join('')}
       <div class="muted small" style="margin-top:10px">Solo usan información que tú ves en tu propio juego (tu oro, tu nivel, tus timers).</div>
       <hr class="sep"><label class="row"><span class="switch"><input type="checkbox" id="sPost" ${s.postGame !== false ? 'checked' : ''}><span></span></span> Mostrar resumen al terminar cada partida</label>
     </div>
     <div class="card fade-in"><div class="eyebrow">Durante la partida</div><h2>Avisos por voz</h2>
       <label class="row small"><span class="switch"><input type="checkbox" id="sVoice" ${(s.voice || {}).on ? 'checked' : ''}><span></span></span> <b>Activar avisos por voz</b></label>
-      <div class="col" style="margin-top:10px;gap:6px">${[['objectives', 'Objetivos (Dragón, Barón… en 1 min y 30 s)'], ['spells', 'Destello u otros hechizos rivales listos'], ['fed', 'Rival fed y qué comprar'], ['death', 'Al morir: qué comprar al revivir'], ['reminders', 'Recordatorios (guardias, oro, nivel 6…)']].map(([k, n]) => `<label class="row small"><input type="checkbox" data-voice="${k}" ${(s.voice || {})[k] !== false ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+      <div class="col" style="margin-top:10px;gap:6px">${[['objectives', 'Objetivos (Dragón, Barón… en 1 min y 30 s)'], ['fed', 'Rival fed y qué comprar'], ['death', 'Al morir: qué comprar al revivir'], ['reminders', 'Recordatorios (guardias, oro…)']].map(([k, n]) => `<label class="row small"><input type="checkbox" data-voice="${k}" ${(s.voice || {})[k] !== false ? 'checked' : ''}> ${n}</label>`).join('')}</div>
       <div class="row" style="margin-top:10px"><label class="field" style="flex:1">Voz<select class="input" id="sVoiceName"><option value="">Automática (español)</option></select></label>
         <label class="field" style="width:140px">Velocidad<input type="range" id="sVoiceRate" min="0.7" max="1.5" step="0.1" value="${(s.voice || {}).rate || 1}"></label>
         <button class="btn" id="sVoiceTest" style="align-self:flex-end">${U.svg('play', 'width="14"')} Probar</button></div>
@@ -115,6 +115,12 @@ function renderAjustes() {
       <div class="row" style="margin-top:10px"><button class="btn" id="sUpdCheck">${U.svg('refresh', 'width="15"')} Buscar ahora</button><button class="btn" id="sUpdFolder">Abrir carpeta de la app</button>${st.update && st.update.available ? '<button class="btn gold" id="sUpdApply">Actualizar</button>' : ''}</div>
       <div class="muted small" style="margin-top:10px;line-height:1.5">Sin repositorio, la app detecta sola una versión más nueva cuando dejas el nuevo <b>SoporteLoL-x.y.z-portable.exe</b> en la misma carpeta (o en Descargas). Con repositorio, la descarga de sus "Releases".</div>
     </div>
+    <div class="card fade-in"><div class="eyebrow">Ayuda</div><h2>¿Algo falla?</h2>
+      <div class="muted small" style="line-height:1.5;margin-bottom:10px">Copia un diagnóstico para mandarlo por chat: versión, ajustes y los últimos errores. No incluye tu nombre, tu Riot ID ni claves.</div>
+      <button class="btn gold" id="sDiag">${U.svg('copy', 'width="14"')} Copiar diagnóstico</button></div>
+    <div class="card fade-in"><div class="eyebrow">Tus datos</div><h2>Respaldo automático</h2>
+      <div class="muted small" id="sBkInfo" style="line-height:1.5;margin-bottom:10px">La app guarda una copia diaria de tu historial, notas y ajustes (las últimas 7). Si el archivo se daña, se recupera sola.</div>
+      <button class="btn" id="sBkOpen">Abrir carpeta de respaldos</button></div>
     <div class="card fade-in"><div class="eyebrow">Primeros pasos</div><h2>Bienvenida</h2>
       <div class="muted small" style="line-height:1.5;margin-bottom:10px">La guía corta del primer día: tu rol, el modo Sin bordes, probar los atajos y elegir qué funciones quieres.</div>
       <button class="btn" id="sWelcome">${U.svg('play', 'width="14"')} Ver la bienvenida otra vez</button></div>
@@ -158,6 +164,9 @@ function renderAjustes() {
   $('#sGoal').onchange = async (e) => { await setS({ goals: { on: e.target.checked } }); st.goals = await call('coach:goals').catch(() => st.goals); };
   $('#sPool').onchange = (e) => setS({ pool: { on: e.target.checked } });
   $$('[data-poolrole]', el).forEach(b => b.onclick = async () => { const cur = ((st.settings.pool || {}).roles || []).slice(); const r = b.dataset.poolrole; const i = cur.indexOf(r); if (i >= 0) cur.splice(i, 1); else cur.push(r); await setS({ pool: { roles: cur.slice(-3) } }); st.pool = null; renderAjustes(); });
+  $('#sDiag').onclick = async (e) => { const b = e.currentTarget; try { await call('diag:copy'); b.textContent = '✓ Copiado: pégalo en el chat'; } catch (er) { U.toast(esc(er.message), 'err'); } setTimeout(() => { if (b.isConnected) renderAjustes(); }, 3500); };
+  $('#sBkOpen').onclick = () => call('backup:open').catch(() => {});
+  call('backup:info').then(b => { const n = $('#sBkInfo'); if (n && b.list.length) n.insertAdjacentHTML('beforeend', `<br><b>${b.list.length}</b> copia${b.list.length === 1 ? '' : 's'} guardada${b.list.length === 1 ? '' : 's'}; la última es del ${esc(b.list[0].slice(6, 16).split('-').reverse().join('/'))}.`); }).catch(() => {});
   $('#sWelcome').onclick = () => showWelcome();
   $('#sAcc').onchange = (e) => setS({ autoAccept: e.target.checked });
   $('#sAccDelay').onchange = (e) => setS({ autoAcceptDelay: Number(e.target.value) });

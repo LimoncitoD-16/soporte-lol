@@ -208,7 +208,7 @@ function poolBest(all, { role, lane, E, taken, pool, favSet }) {
       if (K.beats(c.id, lane.id)) { ls += 3; lr = 'Suele ganarle a ' + lane.name + ' en línea'; }
       if (K.beats(lane.id, c.id)) { ls -= 3; lr = lr || lane.name + ' le suele ganar'; }
       if (C.isRanged(c) && !C.isRanged(lane) && role !== 'UTILITY') { ls += 0.8; lr = lr || 'Su rango castiga a ' + lane.name + ' (cuerpo a cuerpo)'; }
-      if (!lr) lr = matchup(c, lane) > 0 ? `Ventaja de clase: ${CLASS_ES[cls(c)]} contra ${CLASS_ES[cls(lane)]}` : matchup(c, lane) < 0 ? 'Línea difícil por clase, pero lo dominas' : 'Línea pareja';
+      if (!lr) lr = matchup(c, lane) > 0 ? `Ventaja de clase: ${CLASS_ES[cls(c)]} contra ${CLASS_ES[cls(lane)]}` : matchup(c, lane) < 0 ? 'Línea difícil por clase' : 'Línea pareja';
     }
     // vs equipo
     let ts = null; let tr = '';
@@ -222,7 +222,7 @@ function poolBest(all, { role, lane, E, taken, pool, favSet }) {
     }
     const both = (ls == null ? 0 : ls) + (ts == null ? 0 : ts) + comfort * 1.2;
     const games = p.games || 0; const wr = games ? Math.round(p.wins / games * 100) : null;
-    return { id: c.id, key: c.key, name: c.name, image: c.image.full, ls, lr, ts, tr, both, comfort, mine: games ? `${games} partidas, ${wr}% ganadas` : p.mastery ? Math.round(p.mastery / 1000) + 'k de maestría' : 'Favorito' };
+    return { id: c.id, key: c.key, name: c.name, image: c.image.full, ls, lr, ts, tr, both, comfort, good: games >= 3 && wr >= 50, mine: games ? `${games} partida${games === 1 ? '' : 's'}, ${wr}% ganadas` : p.mastery ? Math.round(p.mastery / 1000) + 'k de maestría' : 'Favorito' };
   });
   const best = (k) => rows.filter(r => r[k] != null).sort((a, b) => (b[k] + (k === 'both' ? 0 : b.comfort * 0.1)) - (a[k] + (k === 'both' ? 0 : a.comfort * 0.1)))[0] || null;
   const pick = (r, why) => r && { id: r.id, key: r.key, name: r.name, image: r.image, why, mine: r.mine };
@@ -231,7 +231,7 @@ function poolBest(all, { role, lane, E, taken, pool, favSet }) {
     size: mine.length, lane: lane ? { id: lane.id, name: lane.name } : null,
     vsLane: L ? pick(L, L.lr) : null,
     vsTeam: T ? pick(T, T.tr) : null,
-    both: B ? pick(B, [B.ls != null && B.ls > 0.5 ? 'gana la línea' : null, B.ts != null && B.ts > 0.5 ? 'bueno contra su equipo' : null, 'lo juegas bien (' + B.mine + ')'].filter(Boolean).join(', ').replace(/^./, m => m.toUpperCase())) : null
+    both: B ? pick(B, [B.ls != null && B.ls > 0.5 ? 'gana la línea' : null, B.ts != null && B.ts > 0.5 ? 'bueno contra su equipo' : null, B.good ? 'lo juegas bien (' + B.mine + ')' : B.mine === 'Favorito' ? 'es de tus favoritos' : 'tu récord: ' + B.mine].filter(Boolean).join(', ').replace(/^./, m => m.toUpperCase())) : null
   };
 }
 

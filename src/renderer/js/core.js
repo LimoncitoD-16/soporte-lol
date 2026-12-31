@@ -18,14 +18,14 @@ const VIEW_ALIAS = { progreso: 'perfil', partida: 'jugadores', 'mi-perfil': 'per
 const TAB_OF = { builds: 'campeones', random: 'campeones', guias: 'campeones', notas: 'campeones', perfil: 'progreso' };
 const CHECKLIST = {
   TOP: ['Mira dónde empieza el jungla rival (nivel 1-3)', 'Guarda Teleport para bot o dragón cuando puedas', 'Empuja la oleada antes de regresar', 'Pon guardia en el río o tribush a los 3 min', 'Si el rival desaparece, avisa con ping', 'Para dividir la presión (split), ten visión a los lados'],
-  JUNGLE: ['Planea ruta según líneas con prioridad', 'Rastrea al jungla rival (ve dónde empezó)', 'Mira el tiempo de larvas, heraldo y dragón', 'Ganks a líneas con control o rival sin Flash', 'Haz counter-jungle cuando el rival aparezca del otro lado', 'Guarda Castigo para objetivos'],
+  JUNGLE: ['Planea ruta según líneas con prioridad', 'Rastrea al jungla rival (ve dónde empezó)', 'Mira el tiempo de dragón (5:00), larvas (8:00) y heraldo (15:00)', 'Ganks a líneas con control o rival sin Flash', 'Haz counter-jungle cuando el rival aparezca del otro lado', 'Guarda Castigo para objetivos'],
   MIDDLE: ['Empuja y rota a río con tu jungla', 'Guarda en ambos lados del río', 'Avisa cuando tu rival desaparece', 'Ve a pelear dragones con prioridad de línea', 'Controla la oleada antes de rotar', 'Compra Guardia de control'],
   BOTTOM: ['Farmea seguro: cada súbdito cuenta', 'Pega al más cercano en peleas', 'Posiciónate detrás de tu frontline', 'Regresa con oro suficiente para tu primer objeto', 'Respeta el control del support rival', 'Pide visión antes de avanzar'],
   UTILITY: ['Guardia en tribush/río a los 1:30', 'Compra Guardia de control en cada regreso', 'Mejora tu objeto de support a tiempo', 'Rota a mid cuando bot regresa', 'Protege a tu ADC en peleas', 'Limpia guardias rivales con la lente']
 };
 const PRESETS = [
   ['Dragón', 300, 'Reaparece en 5:00'], ['Dragón Ancestral', 360, 'Reaparece en 6:00'], ['Barón Nashor', 360, 'Reaparece en 6:00'],
-  ['Heraldo', 0, 'Pon el tiempo'], ['Larvas del Vacío', 0, 'Pon el tiempo'], ['Atakhan', 0, 'Pon el tiempo'], ['Inhibidor', 300, 'Reaparece en 5:00'], ['Buff azul', 300, '5:00'], ['Buff rojo', 300, '5:00']
+  ['Inhibidor', 300, 'Reaparece en 5:00'], ['Buff azul', 300, '5:00'], ['Buff rojo', 300, '5:00']
 ];
 
 // ------------------- Arranque -------------------
@@ -56,7 +56,7 @@ function wireEvents() {
   window.lol.on('dd', (dd) => { U.dd = dd; renderPills(); renderAll(); if (!dd.error) U.toast('Datos del parche <b>' + esc(dd.version) + '</b> listos (' + dd.champions + ' campeones, ' + dd.items + ' ítems).'); });
   window.lol.on('lcu', (l) => { const was = st.lcu.connected; st.lcu = l; renderPills(); renderHome(); const aj = $('#ajLcu'); if (aj) aj.innerHTML = lcuLine(); refreshImportBars(); if (l.connected && !was) { U.toast('Cliente de LoL conectado: <b>' + esc(l.me.gameName) + '#' + esc(l.me.tagLine) + '</b>'); st.profile = null; if (current === 'perfil') loadProfile(); } });
   window.lol.on('champSelect', (cs) => { const was = !!st.champSelect; st.champSelect = cs; if (cs && !was) { st.draft.sync = true; st.draft._sig = null; if (current === 'inicio') go('draft'); } if (cs && st.draft.sync) syncDraftFromClient(); else if (current === 'draft' && st.draft.result) paintDraft(st.draft.result); if (cs && !was) U.toast('Selección de campeones detectada: en <b>Draft</b> te digo a quién banear y elegir en cada turno.'); renderHome(); });
-  window.lol.on('liveGame', (lg) => { const first = !st.liveGame && lg; const ended = st.liveGame && !lg; st.liveGame = lg; if (lg && lg.lane) st.lane = lg.lane; if (ended) st.lane = null; if (first) U.toast('Partida detectada. Timers automáticos activos.'); if (first || ended) renderEnVivo(); else { renderFlash(); renderFight(); renderLane(); renderGoalLive(); } renderHome(); });
+  window.lol.on('liveGame', (lg) => { const first = !st.liveGame && lg; const ended = st.liveGame && !lg; st.liveGame = lg; if (lg && lg.lane) st.lane = lg.lane; if (ended) st.lane = null; if (first) U.toast('Partida detectada. Timers automáticos activos.'); if (first || ended) renderEnVivo(); else { renderFight(); renderLane(); renderGoalLive(); } renderHome(); });
   window.lol.on('lane', (l) => { st.lane = l; renderLane(); });
   window.lol.on('goals', (g) => { st.goals = g; if (current === 'perfil') paintGoals(); if (current === 'draft' && st.draft.result) paintDraft(st.draft.result); });
   window.lol.on('timers', (t) => { st.timers = t; renderTimers(); });
@@ -84,8 +84,8 @@ function wireEvents() {
   });
   window.lol.on('autoImported', (msgs) => U.toast('Importación automática:<br>' + msgs.map(esc).join('<br>')));
   window.lol.on('perf', (on) => document.body.classList.toggle('perf', !!on));
-  window.lol.on('postGame', (pg) => { call('stats:get').then(x => { st.stats = x; }).catch(() => {}); st.lastPostGame = pg; showPostGame(pg); st.profile = null; renderHome(); });
-  window.lol.on('statsUpdated', () => { call('stats:get').then(x => { st.stats = x; if (current === 'perfil') paintStats(); }).catch(() => {}); });
+  window.lol.on('postGame', (pg) => { call('stats:get').then(x => { st.stats = x; }).catch(() => {}); st.lastPostGame = pg; if (!pg.quiet) showPostGame(pg); else U.toast('Tu partida anterior ya se guardó: el resumen está en Inicio.'); st.profile = null; renderHome(); });
+  window.lol.on('statsUpdated', () => { call('stats:get').then(x => { st.stats = x; if (current === 'perfil') { paintStats(); loadInsights(); } }).catch(() => {}); });
   window.lol.on('matchupNotes', (l) => { st.mnotes = l; renderMnotes(); });
   window.lol.on('update', (u) => { const had = st.update && st.update.available; st.update = u; renderHome(); if (current === 'ajustes') renderAjustes(); if (u.available && !had) U.toast('Hay una versión nueva de Soporte LoL (' + esc(u.available.version) + '). Ve a Inicio para actualizar.'); });
   window.lol.on('updateProgress', (pct) => { const b = $('#updBtn'); if (b) b.textContent = 'Descargando… ' + pct + '%'; });
@@ -207,7 +207,7 @@ function heroFor(v) {
     case 'notas': return { champ: 'Karma', eyebrow: 'Campeones', title: 'Notas y checklist', sub: 'Lo que aprendes contra cada campeón aparece solo en el overlay cuando te toca ese rival.' };
     case 'guias': return { champ: 'Ryze', eyebrow: 'Aprende', title: 'Guías', sub: 'Lo básico que más sube tu nivel: oleadas, visión, objetivos, peleas y mentalidad.' };
     case 'perfil': { const p = st.profile; const m = p && p.mastery && p.mastery[0]; return { champ: m && m.champion ? m.champion.id : (mainChamp() || 'Bard'), huge: l.connected, cards: [rankGlass(p)], eyebrow: 'Progreso', title: l.connected ? esc(l.me.gameName) : 'Tu progreso', sub: 'Tu historial, LP, objetivo por partida, tu pool ideal y un plan para mejorar tus puntos débiles.' }; }
-    case 'jugadores': return { champ: (myLive && myLive.champion && myLive.champion.id) || 'Pyke', eyebrow: lg ? 'En vivo · minuto ' + U.fmtTime(lg.gameTime) : st.scout ? 'Partida cargando' : 'Explorar', title: 'Jugadores', sub: lg || st.scout ? 'Tu partida actual: los 10 jugadores, tu rival de línea, a quién priorizar en peleas, timers y Flash.' : 'Busca a cualquiera por Riot ID. Al entrar a una partida, aquí verás a los 10 jugadores y tu rival de línea.' };
+    case 'jugadores': return { champ: (myLive && myLive.champion && myLive.champion.id) || 'Pyke', eyebrow: lg ? 'En vivo · minuto ' + U.fmtTime(lg.gameTime) : st.scout ? 'Partida cargando' : 'Explorar', title: 'Jugadores', sub: lg || st.scout ? 'Tu partida actual: los 10 jugadores, tu rival de línea, a quién priorizar en peleas y timers.' : 'Busca a cualquiera por Riot ID. Al entrar a una partida, aquí verás a los 10 jugadores y tu rival de línea.' };
     case 'ajustes': return { champ: 'Heimerdinger', eyebrow: 'Configuración', title: 'Ajustes', sub: 'Atajos, overlay, cuenta, inicio con Windows y actualizaciones.' };
   }
   return null;
@@ -219,10 +219,10 @@ function refreshHero(v) {
   const key = JSON.stringify([h.champ, h.eyebrow, h.title, h.sub, h.actions, h.side, h.tall, h.cards, h.huge]);
   if (HERO_KEY[v] !== key) {
     HERO_KEY[v] = key;
-    el.className = 'phero' + (h.tall ? ' tall' : '');
+    el.className = 'phero' + (h.tall ? ' tall' : ' compact');
     // Diseño "Cristal": el arte del campeón es el fondo de la ventana; aquí van el titular enorme y las tarjetas de vidrio
     const glass = (h.cards || []).filter(Boolean).join('') + (h.side ? `<div class="gcard gc-status"><div class="gc-label">Estado</div>${h.side}</div>` : '');
-    el.innerHTML = `<div class="ph-body"><div class="ph-eyebrow">${h.eyebrow}</div><h1 class="ph-title ${h.huge ? 'huge' : ''}">${h.title}</h1>${h.sub ? `<p class="ph-sub">${h.sub}</p>` : ''}${h.actions ? `<div class="ph-actions">${h.actions}</div>` : ''}</div><div class="ph-glass">${glass}</div>`;
+    el.innerHTML = `<div class="ph-body"><div class="ph-eyebrow">${h.eyebrow}</div><h1 class="ph-title ${h.huge && h.tall ? 'huge' : ''}">${h.title}</h1>${h.sub ? `<p class="ph-sub">${h.sub}</p>` : ''}${h.actions ? `<div class="ph-actions">${h.actions}</div>` : ''}</div><div class="ph-glass">${glass}</div>`;
     if (h.bind) h.bind(el);
   }
   if (v === current) setBackdrop(h.champ);

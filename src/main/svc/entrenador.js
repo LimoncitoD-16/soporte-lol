@@ -26,38 +26,51 @@ async function postGameSummary(tries = 0) {
     const fresh = g && g.id !== st.get().lastSummaryId && (Date.now() - (g.creation + g.duration * 1000)) < 3 * 3600000;
     if (!fresh) { if (tries < 8) setTimeout(() => postGameSummary(tries + 1), 10000); return; }
     st.get().lastSummaryId = g.id; R.recordHistory([g]); st.save();
-    const [dec] = R.decorate([g]);
-    // comparación con tus promedios recientes
-    const hist = Object.values(st.get().history || {}).filter(x => x.id !== g.id).sort((a, b) => b.creation - a.creation).slice(0, 20);
-    const avg = A.aggregate(hist);
-    const cmpTo = avg ? { kda: avg.avg.kda, csMin: avg.avg.csMin, visMin: avg.avg.visMin, deaths: avg.avg.d } : null;
     let timeline = null; try { timeline = await timelineFor(g.id); } catch (e) { require('../log').log('Línea de tiempo no disponible:', e.message); }
-    if (timeline && timeline.duel) {
-      const hh = st.get().history || {}; if (hh[g.id]) { hh[g.id].duel = timeline.duel; hh[g.id].laneOpponent = timeline.duel.opp; hh[g.id]._detail = 1; st.save(); }
-      const vs = R.ownGames().filter(x => String(x.laneOpponent) === String(timeline.duel.opp));
-      timeline.duel.record = { games: vs.length, wins: vs.filter(x => x.win).length, lanes: vs.filter(x => x.duel && x.duel.verdict === 'ganada').length };
-    }
-    let goalRes = null;
-    const set = st.get().settings;
-    if (set.goals && set.goals.on && S.goal) {
-      goalRes = coach.evaluate(S.goal, g);
-      if (goalRes) { const h = st.get().goalHist || (st.get().goalHist = []); h.push(goalRes); if (h.length > 120) h.splice(0, h.length - 120); st.save(); goalRes.summary = coach.goalSummary(h); emit('goals', goalsInfo()); }
-      S.goal = null; S._goalFor = null;
-    }
-    S._idealPool = null;
-    emit('postGame', { game: dec, avg: cmpTo, timeline, goal: goalRes });
-    tiltCheck(g);
+    if (timeline && timeline.duel) { const hh = st.get().history || {}; if (hh[g.id]) { hh[g.id].duel = timeline.duel; hh[g.id].laneOpponent = timeline.duel.opp; st.save(); } }
+    S._idealPool = null; emitSummary(g, timeline, null, null);
   } catch (e) { if (tries < 8) setTimeout(() => postGameSummary(tries + 1), 10000); }
 }
 
+// Arma y manda el resumen de una partida ya guardada
+function emitSummary(g, timeline, goal, hint) {
+  const [dec] = R.decorate([g]);
+  const hist = R.ownGames().filter(x => x.id !== g.id).sort((a, b) => b.creation - a.creation);
+  const same = g.role ? hist.filter(x => x.role === g.role) : hist;     // se compara contra tu mismo rol si hay suficientes
+  const avg = A.aggregate((same.length >= 5 ? same : hist).slice(0, 20));
+  const cmpTo = avg ? { kda: avg.avg.kda, csMin: avg.avg.csMin, visMin: avg.avg.visMin, deaths: avg.avg.d } : null;
+  if (timeline && timeline.duel) {
+    const vs = R.ownGames().filter(x => String(x.laneOpponent) === String(timeline.duel.opp));
+    timeline.duel.record = { games: vs.length, wins: vs.filter(x => x.win).length, lanes: vs.filter(x => x.duel && x.duel.verdict === 'ganada').length };
+  }
+  const note = suggestNote(g, timeline && timeline.duel);
+  if (require('../store').get().settings.postGame !== false) emit('postGame', { game: dec, avg: cmpTo, timeline, goal, note, quiet: S.lcu.phase === 'ChampSelect' });
+  tiltCheck(g);
+}
+// Nota sugerida cuando el rival te ganó la línea o la partida (tú decides si la guardas)
+function suggestNote(g, duel) {
+  const opp = champByKey(g.laneOpponent); const mine = champByKey(g.championId); if (!opp) return null;
+  if (g.win && (!duel || duel.verdict !== 'perdida')) return null;
+  const parts = [];
+  if (duel) {
+    if (duel.deathsToHim >= 2) parts.push('me mató ' + duel.deathsToHim + ' veces: no pelear 1 contra 1 sin ventaja');
+    if (duel.csd10 != null && duel.csd10 <= -10) parts.push('iba ' + Math.abs(duel.csd10) + ' súbditos abajo al min 10: farmear más seguro');
+    if (duel.gd15 != null && duel.gd15 <= -800) parts.push('llegó con ' + Math.abs(duel.gd15) + ' de oro de ventaja al min 15: pedir ayuda al jungla antes');
+  }
+  try { const c = require('../knowledge/counter').counterBuild(dd.state, R.buildFor(mine.id, g.role || null, [opp.id]), mine, opp); const it = c && c.counter.reasons.find(x => !/^Botas/.test(x)); if (it) parts.push('probar ' + it.split(':')[0].replace(' antes de lo normal', ' antes')); } catch { /* opcional */ }
+  if (!parts.length) parts.push('perdí esta partida: jugar más seguro los primeros niveles');
+  return { enemy: opp.id, enemyName: opp.name, mine: mine ? mine.id : null, text: parts.slice(0, 3).join(' · ').replace(/^./, m => m.toUpperCase()) };
+}
+
 // ------------- Línea de tiempo de la partida (oro y súbditos vs tu rival) -------------
-async function timelineFor(gameId) {
+async function timelineFor(gameId, hint = null) {
   if (!S.lcu.me) return null;
   const [game, tl] = await Promise.all([lcu.api.game(gameId), lcu.request('/lol-match-history/v1/game-timelines/' + encodeURIComponent(gameId))]);
   const idt = (game.participantIdentities || []).find(i => i.player && i.player.puuid === S.lcu.me.puuid); if (!idt || !tl || !tl.frames) return null;
   const meP = game.participants.find(p => p.participantId === idt.participantId);
-  const myRole = A.lcuRole(meP, game);
-  const opp = game.participants.find(p => p.teamId !== meP.teamId && A.lcuRole(p, game) === myRole) || null;
+  const saved = (require('../store').get().history || {})[String(gameId)] || {};
+  const norm = A.fromLcu(game, S.lcu.me.puuid, hint || { role: saved._role ? saved.role : null, opp: saved.laneOpponent });
+  const opp = norm && norm.laneOpponent ? game.participants.find(p => p.teamId !== meP.teamId && String(p.championId) === norm.laneOpponent) || null : null;
   const team = (pid) => (game.participants.find(p => p.participantId === Number(pid)) || {}).teamId;
   const frames = tl.frames;
   const at = (min, pid) => { const f = frames[Math.min(min, frames.length - 1)]; const pf = f && f.participantFrames && (f.participantFrames[pid] || f.participantFrames[String(pid)]); return pf ? { gold: pf.totalGold, cs: (pf.minionsKilled || 0) + (pf.jungleMinionsKilled || 0), level: pf.level } : null; };
@@ -93,22 +106,22 @@ function duelFrom(game, tl, meP, opp) {
 async function backfillRivals() {
   if (S._bfBusy || !S.lcu.connected || !S.lcu.me) return;
   const busyPhase = () => ['ChampSelect', 'GameStart', 'InProgress', 'Reconnect'].includes(S.lcu.phase);
-  if (busyPhase() || (S._bfAt && Date.now() - S._bfAt < 15 * 60000)) return;
+  if (busyPhase() || (S._bfAt && Date.now() - S._bfAt < 5 * 60000)) return;
   S._bfBusy = true; S._bfAt = Date.now();
   const st = require('../store'); const L = require('../log');
   let done = 0;
   try {
     if (!S._bfList) { S._bfList = true; try { R.recordHistory(await R.lcuMatches(S.lcu.me.puuid, 50, 0)); } catch { /* opcional */ } }
     const h = st.get().history || {};
-    const todo = Object.values(h).filter(g => g.source === 'cliente' && !g._detail && !g.remake && g.queueId !== 450 && g.queueId !== 1700).sort((a, b) => b.creation - a.creation).slice(0, 30);
+    const todo = Object.values(h).filter(g => g.source === 'cliente' && (g._detail || 0) < 2 && A.counts(g)).sort((a, b) => b.creation - a.creation).slice(0, 30);
     for (const g of todo) {
       if (busyPhase() || !S.lcu.connected) break;
       try {
         const full = await lcu.api.game(g.id);
         const norm = A.fromLcu(full, S.lcu.me.puuid);
         const cur = h[g.id]; if (!cur) continue;
-        cur._detail = 1;
-        if (norm) { cur.laneOpponent = norm.laneOpponent; cur.enemies = norm.enemies; cur.teamKills = norm.teamKills; cur.kp = norm.kp; cur.role = norm.role || cur.role; }
+        cur._detail = 2;
+        if (norm) { if (cur._role) norm.role = cur.role; if (cur.duel && String(cur.duel.opp) !== String(norm.laneOpponent)) delete cur.duel; cur.allies = norm.allies; cur.laneOpponent = norm.laneOpponent; cur.enemies = norm.enemies; cur.teamKills = norm.teamKills; cur.kp = norm.kp; cur.role = norm.role || cur.role; }
         if (norm && norm.laneOpponent && !cur.duel) {
           const tl = await lcu.request('/lol-match-history/v1/game-timelines/' + encodeURIComponent(g.id)).catch(() => null);
           const idt = (full.participantIdentities || []).find(i => i.player && i.player.puuid === S.lcu.me.puuid);
@@ -142,7 +155,7 @@ function rivalHistory() {
     return { ...o, champion: c ? lite(c) : null, wr: o.wins / o.games };
   }).filter(o => o.champion).sort((a, b) => b.games - a.games || b.wr - a.wr);
   const total = R.ownGames().length;
-  return { rivals: out, known: games.length, total, pending: Object.values(require('../store').get().history || {}).filter(g => g.source === 'cliente' && !g._detail && !g.remake).length };
+  return { rivals: out, known: games.length, total, pending: Object.values(require('../store').get().history || {}).filter(g => g.source === 'cliente' && (g._detail || 0) < 2 && A.counts(g)).length };
 }
 
 // ------------- Racha mala: sugerir un descanso -------------
@@ -178,7 +191,7 @@ function newGoal() { const cur = S.goal || goalsInfo().preview; S.goal = null; S
 function idealPool() {
   const st = require('../store'); const roles = (st.get().settings.pool && st.get().settings.pool.roles) || [];
   if (S._idealPool && S._idealPool.roles === roles.join() && Date.now() - S._idealPool.at < 10 * 60000) return S._idealPool.pool;
-  let metaFor = null; if (st.get().settings.proStats !== false) metaFor = (r) => require('../meta').champMeta(r);
+  let metaFor = null; if (st.get().settings.proStats !== false) metaFor = (r) => { const m = require('../meta').champMeta(r).champs; const out = {}; for (const [k, v] of Object.entries(m)) { const c = champByKey(k); if (c) out[c.id] = { g: v.games, wr: v.winrate }; } return out; };
   const pool = coach.idealPool(dd.state, R.ownGames(), { roles, metaFor, byKey: champByKey });
   S._idealPool = { at: Date.now(), pool, roles: roles.join() };
   return pool;
@@ -205,4 +218,4 @@ async function laneFor({ me, opp }) {
 
 function setAutoImport(v) { S.autoImport = !!v; }
 
-module.exports = { champGuide, postGameSummary, timelineFor, duelFrom, backfillRivals, rivalHistory, tiltCheck, muteTiltToday, ensureGoal, goalsInfo, newGoal, idealPool, buildLane, laneFor, setAutoImport };
+module.exports = { champGuide, postGameSummary, emitSummary, suggestNote, timelineFor, duelFrom, backfillRivals, rivalHistory, tiltCheck, muteTiltToday, ensureGoal, goalsInfo, newGoal, idealPool, buildLane, laneFor, setAutoImport };

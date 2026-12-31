@@ -61,13 +61,42 @@ function renderPerfil() {
   const el = $('#v-perfil'); if (!el) return;
   if (!st.profile) { el.innerHTML = '<div class="skeleton" style="height:140px"></div><div class="skeleton" style="height:80px;margin-top:16px"></div>'; return; }
   const p = st.profile;
-  el.innerHTML = `<div id="lpBox"></div><div id="coachBox" class="grid g2" style="margin-bottom:16px"><div id="goalBox"></div><div id="poolBox"></div></div><div id="progBox"></div><div id="statsBox"></div>` + profileBlock({ ...p, matches: [...p.matches, ...(p.manual || [])].sort((a, b) => b.creation - a.creation) }, { actions: `<button class="btn" id="prRefresh">${U.svg('refresh', 'width="15"')} Actualizar</button>` }) + manualBlock();
+  el.innerHTML = `<div id="weekBox"></div><div id="lpBox"></div><div id="coachBox" class="grid g2" style="margin-bottom:16px"><div id="goalBox"></div><div id="poolBox"></div></div><div id="progBox"></div><div id="statsBox"></div><div id="duoBox"></div>` + profileBlock({ ...p, matches: [...p.matches, ...(p.manual || [])].sort((a, b) => b.creation - a.creation) }, { actions: `<button class="btn" id="prRefresh">${U.svg('refresh', 'width="15"')} Actualizar</button>` }) + manualBlock();
   $('#prRefresh').onclick = () => { st.profile = null; renderPerfil(); loadProfile(); };
   bindMatches(el); bindManual();
   call('progress:get').then(pr => { st.progress = pr; paintProgress(); }).catch(() => {});
   call('lp:get').then(lp => { st.lp = lp; paintLP(); }).catch(() => {});
-  paintGoals(); paintPool();
+  paintGoals(); paintPool(); loadInsights();
   call('stats:get').then(x => { st.stats = x; paintStats(); }).catch(() => {});
+}
+// ---- Resumen semanal y duplas ----
+function loadInsights() {
+  call('stats:weekly').then(w => { st.weekly = w; paintWeekly(); }).catch(() => {});
+  call('stats:duos').then(d => { st.duos = d; paintDuos(); }).catch(() => {});
+}
+const wrCls = (x) => x >= 0.55 ? '' : x < 0.45 ? 'low' : 'mid';
+const wrBar = (wr) => `<div class="wr-bar ${wrCls(wr)}"><i style="width:${Math.round(wr * 100)}%"></i></div>`;
+function paintWeekly() {
+  const box = $('#weekBox'); const w = st.weekly; if (!box || !w) return;
+  if (!w.games) { box.innerHTML = ''; return; }
+  const diff = (a, b, f) => b == null ? '' : `<small class="${a >= b ? 'up' : 'down'}">${a >= b ? '▲' : '▼'} semana anterior: ${f(b)}</small>`;
+  const pc = (x) => Math.round(x * 100) + '%'; const sg = (n) => (n > 0 ? '+' : '') + n;
+  const lp = Object.entries(w.lp || {}); const lpTxt = lp.length ? lp.map(([q, n]) => `${sg(n)} <small class="muted">${q === 'solo' ? 'SoloQ' : 'Flex'}</small>`).join(' · ') : '—';
+  box.innerHTML = `<div class="card fade-in" style="margin-bottom:16px"><div class="row between"><div><div class="eyebrow">${esc(w.label)}</div><h3 style="margin:0">Tu resumen semanal</h3></div><span class="muted small">${w.games} partida${w.games === 1 ? '' : 's'} · ${Math.floor(w.minutes / 60)} h ${w.minutes % 60} min jugados${w.goals ? ` · objetivos ${w.goals.done}/${w.goals.total}` : ''}</span></div>
+    <div class="wk">
+      <div class="stat"><span>Victorias</span><b>${pc(w.wr)}</b>${diff(w.wr, w.prevWr, pc) || `<small class="muted">${w.wins}V ${w.games - w.wins}D</small>`}</div>
+      <div class="stat"><span>LP</span><b>${lpTxt}</b><small class="muted">en este periodo</small></div>
+      <div class="stat"><span>Tu mejor campeón</span>${w.best ? `<b class="row" style="gap:7px;flex-wrap:nowrap">${champIcon(w.best.champion, 'xs')}<span class="ellipsis">${esc(w.best.champion.name)}</span></b><small class="muted">${pc(w.best.wr)} en ${w.best.games}</small>` : '<b>—</b><small class="muted">Falta repetir campeón</small>'}</div>
+      <div class="stat"><span>Tu peor rival</span>${w.worst ? `<b class="row" style="gap:7px;flex-wrap:nowrap">${champIcon(w.worst.champion, 'xs')}<span class="ellipsis">${esc(w.worst.champion.name)}</span></b><small class="muted">${w.worst.wins}V ${w.worst.games - w.worst.wins}D</small>` : '<b>—</b><small class="muted">Sin rival repetido ni derrotas claras</small>'}</div>
+    </div>
+    ${w.improve ? `<div class="wk-next">${U.svg('target', 'width="20"')}<div><b>Para esta semana: ${esc(w.improve.title)}</b><div class="muted small">${esc(w.improve.step)}</div></div></div>` : ''}</div>`;
+}
+function paintDuos() {
+  const box = $('#duoBox'); const d = st.duos; if (!box || !d) return;
+  if (!d.list.length && !d.allies.length) { box.innerHTML = d.total ? `<div class="card fade-in" style="margin-bottom:16px"><h3>Con quién ganas más</h3><div class="muted small">Se llena solo: la app está revisando con quién jugaste (${d.known} de ${d.total} partidas). Necesita LoL abierto y fuera de partida.</div></div>` : ''; return; }
+  const pair = (p) => `<span class="duo-p" title="${esc(p.me.name)} + ${esc(p.ally.name)}">${champIcon(p.me, 'xs')}${champIcon(p.ally, 'xs')}<b>${p.wins}-${p.games - p.wins}</b></span>`;
+  box.innerHTML = `<div class="grid g2" style="margin-bottom:16px;align-items:start"><div class="card fade-in"><div class="eyebrow">Mínimo 3 partidas juntos</div><h3>Tus duplas</h3>${d.list.length ? d.list.map(o => `<div style="padding:8px 0;border-top:1px solid rgba(255,255,255,.06)"><div class="wr-row" style="border:0;padding:0;grid-template-columns:minmax(0,1fr) 90px 80px"><b class="ellipsis">${esc(o.name)}</b>${wrBar(o.wr)}<span class="small" style="text-align:right"><b>${Math.round(o.wr * 100)}%</b> <span class="muted">en ${o.games}</span></span></div><div class="row" style="gap:6px;margin-top:6px">${o.pairs.map(pair).join('')}</div></div>`).join('') : '<div class="muted small">Aún no juegas 3 partidas con la misma persona.</div>'}<div class="muted small" style="margin-top:8px">Primero va tu campeón y luego el de tu compañero, con victorias-derrotas.</div></div>
+    <div class="card fade-in"><div class="eyebrow">De ${d.known} partidas</div><h3>Campeones aliados que te funcionan</h3>${d.allies.map(a => `<div class="wr-row">${champIcon(a.champion, 'xs')}<b class="ellipsis">${esc(a.champion.name)}</b>${wrBar(a.wr)}<span class="small" style="text-align:right"><b>${Math.round(a.wr * 100)}%</b><br><span class="muted">${a.wins}-${a.games - a.wins}</span></span></div>`).join('') || '<div class="muted small">Faltan partidas.</div>'}</div></div>`;
 }
 // ---- Registro de LP ----
 // Las gráficas se dibujan al tamaño real que ocupan (si no, el texto y los puntos se ven estirados)
@@ -273,10 +302,12 @@ function showPostGame(pg) {
       <div><b style="color:var(--loss)">A mejorar</b><ul class="clean list-bad">${f.bad.map(x => `<li>${esc(x)}</li>`).join('') || '<li class="muted">—</li>'}</ul></div>
       <div><b style="color:var(--gold-hi)">Para la próxima</b><ul class="clean">${f.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>
     </div>
+    ${pg.note ? `<div class="pg-note">${champIcon(champByIdUI(pg.note.enemy), 'sm')}<div style="flex:1;min-width:0"><b class="small">Nota sugerida contra ${esc(pg.note.enemyName)}</b><input class="input" id="pgNoteTxt" value="${esc(pg.note.text)}" style="width:100%;margin-top:4px"></div><button class="btn sm gold" id="pgNoteSave">Guardar nota</button></div>` : ''}
     <div class="row" style="justify-content:flex-end"><button class="btn" id="pgNote">${U.svg('plus', 'width="14"')} Nota de matchup</button><button class="btn" id="pgProfile">Ver mi progreso</button><button class="btn gold" id="pgClose">Cerrar</button></div></div>`;
   m.classList.add('open');
   requestAnimationFrame(() => fitChart('tl', m, () => { const old = m.querySelector('.tl:not(.duel)'); if (old) old.outerHTML = timelineHtml(pg.timeline); }));
   if (st.settings.sound) U.beep(g.win ? 'done' : 'soon', st.settings.volume);
+  const ns = $('#pgNoteSave'); if (ns) ns.onclick = async () => { const text = $('#pgNoteTxt').value.trim(); if (!text) return; st.mnotes = [{ id: Date.now(), enemy: pg.note.enemy, mine: pg.note.mine, text, date: Date.now() }, ...(st.mnotes || [])]; await call('mnotes:save', st.mnotes); ns.textContent = '✓ Guardada'; ns.disabled = true; renderMnotes(); };
   $('#pgClose').onclick = () => m.classList.remove('open');
   $('#pgProfile').onclick = () => { m.classList.remove('open'); st.profile = null; go('perfil'); };
   $('#pgNote').onclick = () => { m.classList.remove('open'); const opp = g.laneOpponent && champByKeyUI(g.laneOpponent); mnDraft.enemy = opp ? opp.id : null; mnDraft.mine = g.champion ? g.champion.id : null; go('notas'); renderNotas(); setTimeout(() => { const t = $('#mnText'); if (t) { t.focus(); t.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }, 300); };

@@ -52,7 +52,7 @@ function applyLayout() {
   document.querySelectorAll('[data-sec]').forEach(el => el.classList.toggle('sec-off', secs[el.dataset.sec] === false));
   document.body.classList.toggle('mini', !!lay.mini);
   $('#ovMini').classList.toggle('on', !!lay.mini);
-  $('#ovMini').title = lay.mini ? 'Volver al panel completo' : 'Modo mini (una sola franja)';
+  $('#ovMini').title = lay.mini ? 'Volver al panel completo' : 'Modo mini';
 }
 function renderHead() {
   const ct = O.overlay.clickThrough;
@@ -124,7 +124,7 @@ function secFight(compact) {
 }
 function secTimers() {
   const list = O.timers;
-  const body = list.length ? list.map(t => `<div class="ov-timer" data-t="${t.id}"><span class="ellipsis">${esc(t.label)}</span><span class="t">--:--</span><div class="b"></div></div>`).join('') : '<div class="muted small">Sin timers. Dragón y Barón se cuentan solos al morir.</div>';
+  const body = list.length ? list.map(t => `<div class="ov-timer" data-t="${t.id}"><span class="ellipsis">${esc(t.label)}</span><span class="t">--:--</span><div class="b"></div></div>`).join('') : '<div class="muted small">Sin timers. Los objetivos se cuentan solos.</div>';
   return sec('timers', 'timers', 'Timers', list.length ? list.length + ' activo' + (list.length > 1 ? 's' : '') : '', body);
 }
 function secSkill() {
@@ -235,22 +235,46 @@ function render() {
   renderMini(ph);
   applyLayout();
   tick();
+  fitMini();
 }
 function bindSections(only) {
   if (!only || only === 'quick') { const n = $('#ovNote'); if (n) { n.value = O.note; let t; n.addEventListener('input', (e) => { O.note = e.target.value; clearTimeout(t); t = setTimeout(() => call('quicknote:set', e.target.value), 300); }); n.addEventListener('click', (e) => e.stopPropagation()); } }
   if (!only || only === 'champ') { const imp = $('#ovImp'); const b = O.build; if (imp && b) imp.onclick = async (e) => { e.stopPropagation(); imp.textContent = '…'; try { await call('import:runes', b); imp.textContent = '✓ Listo'; } catch (er) { imp.textContent = er.status === 'NO_SPACE' ? 'Sin espacio: usa la app' : '✕ ' + (er.message || '').slice(0, 30); } setTimeout(() => { imp.textContent = '⇩ Importar'; }, 3500); }; }
 }
+// Modo mini: siguiente objeto con su nombre y lo que falta, tu objetivo, tu rival y a quién priorizar.
+// Los avisos salen DEBAJO (la ventana crece un momento), así nunca tapan la información.
 function renderMini(ph) {
   const el = $('#mini'); if (!el) return;
-  const parts = [];
-  if (ph === 'seleccion' && O.draft) { const b = O.draft.bans[0]; const p = O.draft.picks[0]; if (b && !(O.cs.myBan && O.cs.myBan.done)) parts.push(`<span class="m">${cimg(b.id, '')}Banea ${esc(b.name)}</span>`); if (p && !(O.cs.myPick && O.cs.myPick.done)) parts.push(`<span class="m">${cimg(p.id, '')}Elige ${esc(p.name)}</span>`); }
-  else if (O.live) {
-    const p = buildProgress(); if (p && p.buy) parts.push(`<span class="m">${iimg(p.buy)}${p.gold != null && p.gold >= remainingCost(p.buy) ? '<span class="gold ok">¡Ya!</span>' : `<span class="gold">${Math.max(0, remainingCost(p.buy) - (p.gold || 0))}</span>`}</span>`);
-    const f = O.live.fight; if (f && f.focus) parts.push(`<span class="m">${cimg(f.focus.id, '')}${esc(f.focus.name)}</span>`);
-    const m = me(); if (m && m.dead) parts.push(`<span class="m" style="color:#ffb3bb" id="miniDead">Muerto</span>`);
-  }
-  parts.push('<span class="m" id="miniNext"></span>');
-  el.innerHTML = parts.join('<span class="sep"></span>');
+  const on = (k) => ((O.settings && O.settings.overlayLayout || {}).sections || {})[k] !== false;
+  let main = ''; const chips = [];
+  if (ph === 'seleccion' && O.draft && on('draft')) {
+    const b = O.draft.bans[0]; const p = O.draft.picks[0]; const row = [];
+    if (b && !(O.cs.myBan && O.cs.myBan.done)) row.push(`<span class="mk-pick ban">${cimg(b.id, '')}<span><small>Banea</small><b>${esc(b.name)}</b></span></span>`);
+    if (p && !(O.cs.myPick && O.cs.myPick.done)) row.push(`<span class="mk-pick">${cimg(p.id, '')}<span><small>${O.cs.turn === 'pick' ? '¡Tu turno! Elige' : 'Elige'}</small><b>${esc(p.name)}</b></span></span>`);
+    if (row.length) main = `<div class="mk-main">${row.join('')}</div>`;
+  } else if (O.live) {
+    const m = me(); const p = buildProgress();
+    if (p && p.buy && on('build')) {
+      const cost = remainingCost(p.buy); const ok = p.gold != null && p.gold >= cost; const buyOn = ok && on('buy');
+      main = `<div class="mk-main ${buyOn ? 'ok' : ''}">${iimg(p.buy)}<span class="mk-t"><small>${m && m.dead ? '<i id="miniDead">Muerto</i>' : p.swap ? 'Contra ' + esc(p.swap.vs) : buyOn ? 'Comprar ahora' : 'Siguiente objeto'}</small><b>${esc(p.buy.name)}</b></span><span class="mk-g ${ok ? 'ok' : ''}">${ok ? '¡Ya!' : `<small>faltan</small>${cost - (p.gold || 0)}`}</span></div>`;
+    } else if (p && !p.buy && on('build')) main = '<div class="mk-main"><span class="mk-t"><small>Tu build</small><b>Completa ✓</b></span></div>';
+    const g = O.live.goal || O.goal;
+    if (g && on('goal')) { const pr = g.progress; const c = pr ? { good: 'ok', near: 'near', bad: 'bad' }[pr.state] || '' : ''; chips.push(`<span class="mk-c ${c}">🎯 ${esc(g.label)}: <b>${esc(pr && pr.value != null ? pr.text : 'aún es pronto')}</b></span>`); }
+    const f = O.live.fight; const l = O.lane;
+    if (l && l.opponent && on('rival') && O.live.gameTime < 840) chips.push(`<span class="mk-c lane ${l.verdict && l.verdict.k || ''}">${cimg(l.opponent.id, '')}${esc(l.opponent.name)}${l.record ? ` <b>${l.record.wins}-${l.record.games - l.record.wins}</b>` : ''}</span>`);
+    if (f && f.focus && on('fight') && O.live.gameTime >= 840) chips.push(`<span class="mk-c">${cimg(f.focus.id, '')}Prioridad: <b>${esc(f.focus.name)}</b></span>`);
+  } else if (O.build && on('champ')) main = `<div class="mk-main"><img src="${U.champImg(O.build.champion.image)}" alt=""><span class="mk-t"><small>${ph === 'carga' ? 'Cargando partida' : 'Build lista'}</small><b>${esc(O.build.champion.name)} · ${esc(O.build.archetypeName || '')}</b></span></div>`;
+  el.innerHTML = main + (chips.length ? `<div class="mk-chips">${chips.join('')}</div>` : '') || '<div class="mk-idle">Esperando partida…</div>';
+}
+// El modo mini le dice a la ventana cuánto alto necesita
+let miniT = null; let miniLast = 0;
+function fitMini() {
+  if (!document.body.classList.contains('mini')) { miniLast = 0; return; }
+  clearTimeout(miniT);
+  miniT = setTimeout(() => {
+    const h = $('#head').offsetHeight + $('#mini').offsetHeight + ($('#ovRem') ? $('#ovRem').offsetHeight : 0) + 14;
+    if (Math.abs(h - miniLast) > 1) { miniLast = h; call('overlay:miniHeight', h).catch(() => {}); }
+  }, 30);
 }
 // Draft durante la selección
 let draftT = null;
@@ -263,7 +287,7 @@ function refreshDraft() {
     const meC = cs.myChampion ? cs.myChampion.id : null;
     const allies = cs.myTeam.map(p => p.champion && p.champion.id).filter(Boolean);
     const enemies = cs.theirTeam.map(p => p.champion && p.champion.id).filter(Boolean);
-    const bans = [...cs.bans.my, ...cs.bans.their].map(b => b.id);
+    const bans = [...cs.bans.my, ...cs.bans.their].filter(Boolean).map(b => b.id);
     const pr = role === 'BOTTOM' ? 'UTILITY' : role === 'UTILITY' ? 'BOTTOM' : null;
     const pm = pr && cs.myTeam.find(p => !p.isMe && p.role === pr && p.champion);
     try { O.draft = await call('draft:suggest', { role, me: meC, partner: pm ? pm.champion.id : null, allies, enemies, bans }); } catch { O.draft = null; }
@@ -272,11 +296,11 @@ function refreshDraft() {
 }
 const REM_ICON = { vision: '👁', objetivo: '⏱', oro: '💰', nivel: '★', item: '⚔' };
 function showReminder(r) {
-  let w = $('#ovRem'); if (!w) { document.querySelector('.panel').insertAdjacentHTML('afterbegin', '<div id="ovRem"></div>'); w = $('#ovRem'); }
+  let w = $('#ovRem'); if (!w) { $('#mini').insertAdjacentHTML('afterend', '<div id="ovRem"></div>'); w = $('#ovRem'); }
   const d = document.createElement('div'); d.className = 'ov-rem ' + r.kind; d.innerHTML = `${r.image ? `<img class="ri-img" src="${U.itemImg(r.image)}">` : `<span class="ri">${REM_ICON[r.kind] || '•'}</span>`}<span>${esc(r.text)}</span>`;
-  w.appendChild(d);
+  w.appendChild(d); while (w.children.length > 2) w.firstChild.remove(); fitMini();
   if (r.sound && O.settings && O.settings.sound) U.beep('soon', (O.settings.volume || 0.5) * 0.6);
-  setTimeout(() => { d.classList.add('out'); setTimeout(() => d.remove(), 400); }, 9000);
+  setTimeout(() => { d.classList.add('out'); setTimeout(() => { d.remove(); fitMini(); }, 400); }, 9000);
 }
 // Reloj: timers, siguiente objetivo arriba y cuenta de reaparición
 function tick() {
@@ -294,7 +318,6 @@ function tick() {
   }
   const nx = $('#ovNext'); const label = soonest ? `⏱ ${soonest.t.label.split(' · ')[0]} ${U.fmtTime(soonest.left)}` : '';
   if (nx) { nx.textContent = label; nx.classList.toggle('on', !!soonest); nx.classList.toggle('soon', !!soonest && soonest.left <= 45); }
-  const mn = $('#miniNext'); if (mn) mn.textContent = label || (O.live ? '' : 'Sin timers');
   const rs = $('#ovRespawn'); if (rs && O.respawnEnd) rs.textContent = Math.max(0, Math.ceil((O.respawnEnd - now) / 1000)) + ' s';
   const md = $('#miniDead'); if (md && O.respawnEnd) md.textContent = 'Revives en ' + Math.max(0, Math.ceil((O.respawnEnd - now) / 1000)) + ' s';
 }

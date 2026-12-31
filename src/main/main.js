@@ -34,7 +34,7 @@ app.on('second-instance', (_e, argv, _cwd, data) => {
   // Si abriste una versión nueva (otro .exe), esta se cierra y abre la nueva en su lugar
   if (data && data.execPath && data.execPath !== process.execPath) {
     L.log('Se abrió otra versión; cambiando a', data.execPath);
-    quitting = true; app.relaunch({ execPath: data.launcher || data.execPath, args: [] }); app.exit(0); return;
+    quitting = true; app.relaunch({ execPath: data.launcher || data.execPath, args: [] }); store.flush(); app.exit(0); return;
   }
   showMain();
 });
@@ -123,7 +123,7 @@ function showMain() { if (!mainWin) createMain(); mainWin.show(); if (mainWin.is
 // ---------------- Pantalla de carga (estilo Itero) ----------------
 // Una capa transparente que aparece SOLO mientras ves la pantalla de carga, con el rango, winrate,
 // fortalezas y debilidades de los 10 jugadores. Se quita sola cuando empieza la partida.
-let loadShownAt = 0; let loadCapturedFor = null; let loadWin = null; let loadShownFor = null; let loadDoneFor = null; let loadTimer = null; let loadHidOverlay = false;
+let loadCapturedFor = null; let loadWin = null; let loadShownFor = null; let loadDoneFor = null; let loadTimer = null; let loadHidOverlay = false;
 function createLoadWin() {
   const d = screen.getPrimaryDisplay().bounds;
   loadWin = new BrowserWindow({
@@ -193,42 +193,59 @@ async function captureGameClean() {
 function lastCleanCapture() {
   try { const dir = path.join(app.getPath('userData'), 'capturas'); const f = fs.readdirSync(dir).filter(x => /-limpia\.jpg$/.test(x)).sort().pop(); return f ? path.join(dir, f) : null; } catch { return null; }
 }
+// Estado: loadFor = partida cuyas tarjetas están activas. Que la ventana esté visible depende además de que LoL esté al frente.
+const front = require('./ventana');
+let loadFor = null; let loadPreparing = null; let loadData = null;
 function onScoutForLoading(sc) {
   if (!sc) { hideLoading('sin partida'); loadDoneFor = null; return; }
+  loadData = sc;
   if (store.get().settings.loadingScreen === false) return;
   if (loadDoneFor === sc.gameId || svc.clockRunning()) return;    // ya empezó esa partida (el reloj ya corre)
-  if (loadShownFor === sc.gameId && loadWin && loadWin.isVisible()) return;
+  if (loadFor === sc.gameId || loadPreparing === sc.gameId) return; // ya se está mostrando o preparando
+  loadPreparing = sc.gameId; loadShownFor = sc.gameId;
   if (!loadWin) createLoadWin();
-  loadShownFor = sc.gameId;
-  const show = () => {
-    if (!loadWin) return;
-    // El overlay normal se aparta mientras ves la pantalla de carga (vuelve solo al empezar la partida)
-    if (overlayVisible()) { overlayWin.hide(); loadHidOverlay = true; }
-    loadShownAt = Date.now(); loadWin.webContents.send('evt', 'scout', sc); loadWin.showInactive(); loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); L.log('Pantalla de carga: mostrando jugadores'); };
-  // Se muestra de inmediato; las capturas (sin y con recuadros) se toman cuando el juego ya tiene imagen
   const go = async () => {
     // Se espera a que el juego ya esté en pantalla (hasta 20 s) para no tapar el cliente o el escritorio
     const found = await waitGameWindow(sc.gameId, 20000);
-    if (svc.clockRunning() || loadDoneFor === sc.gameId) return;
+    loadPreparing = null;
+    if (!loadWin || svc.clockRunning() || loadDoneFor === sc.gameId) return;
     if (!found) L.log('Pantalla de carga: no vi la ventana del juego, se muestra igual');
+    loadFor = sc.gameId;
+    loadWin.webContents.send('evt', 'scout', loadData);
+    placeLoading(); L.log('Pantalla de carga: mostrando jugadores');
     if (found && store.get().settings.loadingCapture !== false && loadCapturedFor !== sc.gameId) {
       loadCapturedFor = sc.gameId;
-      await new Promise(r => setTimeout(r, 1200));     // que termine de dibujar las tarjetas
-      const ok = await captureGameClean();
-      show();
-      if (ok) setTimeout(() => { if (loadWin && loadWin.isVisible()) captureScreen('con-recuadros'); }, 2000);
-    } else show();
+      setTimeout(async () => { if (loadFor !== sc.gameId || front.gameInFront() === false) return; const ok = await captureGameClean(); if (ok && loadWin && loadWin.isVisible()) captureScreen('con-recuadros'); }, 1500);
+    }
   };
   if (loadWin.webContents.isLoading()) loadWin.webContents.once('did-finish-load', go); else go();
   clearTimeout(loadTimer); loadTimer = setTimeout(() => hideLoading('tiempo máximo'), 6 * 60 * 1000);
 }
+// Muestra u oculta las tarjetas según la ventana que tengas al frente
+let loadHiddenByAlt = false;
+function placeLoading() {
+  if (!loadFor || !loadWin || loadWin.isDestroyed()) return;
+  const f = front.gameInFront();
+  if (f === false) {
+    if (loadWin.isVisible()) { loadWin.hide(); if (!loadHiddenByAlt) { loadHiddenByAlt = true; L.log('Pantalla de carga: escondida mientras usas otra ventana'); } }
+    return;
+  }
+  if (!loadWin.isVisible()) {
+    // El overlay normal se aparta mientras ves la pantalla de carga (vuelve solo al empezar la partida)
+    if (overlayVisible()) { overlayWin.hide(); loadHidOverlay = true; }
+    loadWin.showInactive(); loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop();
+  }
+}
+setInterval(() => { try { if (loadFor) placeLoading(); } catch { /* nada */ } }, 350);
 function hideLoading(why) {
   clearTimeout(loadTimer);
   if (loadShownFor) loadDoneFor = loadShownFor;
-  if (loadWin && loadWin.isVisible()) { loadWin.hide(); L.log('Pantalla de carga: oculta (' + why + ')'); }
+  const was = loadFor; loadFor = null; loadPreparing = null; loadHiddenByAlt = false;
+  if (loadWin && loadWin.isVisible()) loadWin.hide();
+  if (was) L.log('Pantalla de carga: oculta (' + why + ')');
   if (loadHidOverlay) { loadHidOverlay = false; if (overlayWin && store.get().settings.overlay.visible !== false) { overlayWin.showInactive(); overlayWin.setAlwaysOnTop(true, 'screen-saver', 1); } }
 }
-setInterval(() => { try { if (loadWin && loadWin.isVisible()) { loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); } } catch { /* nada */ } }, 2500);
+setInterval(() => { try { if (loadFor && loadWin && loadWin.isVisible()) { loadWin.setAlwaysOnTop(true, 'screen-saver', 2); loadWin.moveTop(); } } catch { /* nada */ } }, 2500);
 
 // ---------------- Overlay ----------------
 function createOverlay() {
@@ -239,7 +256,7 @@ function createOverlay() {
     x: o.x ?? (area.x + area.width - (o.width || 340) - 24), y: o.y ?? (area.y + 90),
     frame: false, transparent: true, resizable: true, movable: true, minimizable: false, maximizable: false,
     skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false, focusable: true, backgroundColor: '#00000000',
-    minWidth: 240, minHeight: 60, title: 'Soporte LoL — Overlay', icon: ICON,
+    minWidth: 240, minHeight: 50, title: 'Soporte LoL — Overlay', icon: ICON,
     webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false }
   });
   overlayWin.setAlwaysOnTop(true, 'screen-saver', 1); // nivel más alto
@@ -290,6 +307,12 @@ function updatePerf(game) {
   broadcast('perf', perfActive);
 }
 const OV_SIZES = { compacto: { w: 280, h: 440, z: 0.85 }, normal: { w: 340, h: 560, z: 1 }, grande: { w: 420, h: 700, z: 1.18 } };
+let miniH = 74;                     // alto del modo mini: lo dice el propio overlay según lo que muestre
+function setMiniHeight(h) {
+  const n = Math.max(60, Math.min(420, Math.round(h))); if (n === miniH) return; miniH = n;
+  const lay = store.get().settings.overlayLayout || {}; if (!lay.mini || store.get().settings.overlayStyle === 'clasico' || !overlayWin || overlayWin.isDestroyed()) return;
+  const z = (OV_SIZES[lay.size] || OV_SIZES.normal).z; const b = overlayWin.getBounds(); overlayWin.setBounds({ ...b, height: Math.round(miniH * z) });
+}
 function applyOverlayLayout(resize) {
   const lay = store.get().settings.overlayLayout || {};
   const sz = OV_SIZES[lay.size] || OV_SIZES.normal;
@@ -297,7 +320,7 @@ function applyOverlayLayout(resize) {
     overlayWin.webContents.setZoomFactor(sz.z);
     const mini = !!lay.mini && store.get().settings.overlayStyle !== 'clasico';
     const b = overlayWin.getBounds(); const right = b.x + b.width;
-    if (mini) overlayWin.setBounds({ x: right - sz.w, y: b.y, width: sz.w, height: Math.round(74 * sz.z) });
+    if (mini) overlayWin.setBounds({ x: right - sz.w, y: b.y, width: sz.w, height: Math.round(miniH * sz.z) });
     else if (resize || b.height < 150) overlayWin.setBounds({ x: right - sz.w, y: b.y, width: sz.w, height: sz.h });
   }
   broadcast('overlayLayout', lay);
@@ -547,6 +570,13 @@ function setupIpc() {
   ipcMain.handle('win:maximize', safe(async () => { if (!mainWin) return; mainWin.isMaximized() ? mainWin.unmaximize() : mainWin.maximize(); }));
   ipcMain.handle('win:close', safe(async () => mainWin && mainWin.close()));
   ipcMain.handle('win:quit', safe(async () => { quitting = true; app.quit(); }));
+  ipcMain.handle('overlay:miniHeight', safe(async (h) => setMiniHeight(Number(h) || 74)));
+  ipcMain.handle('stats:builds', safe(async ({ champ, role }) => svc.buildResults(champ, role)));
+  ipcMain.handle('stats:weekly', safe(async () => svc.weekly()));
+  ipcMain.handle('stats:duos', safe(async () => svc.duos()));
+  ipcMain.handle('diag:copy', safe(async () => { const t = svc.diagnostic(); require('electron').clipboard.writeText(t); return t.length; }));
+  ipcMain.handle('backup:info', safe(async () => ({ list: store.backups(), restored: store.restoredFrom() })));
+  ipcMain.handle('backup:open', safe(async () => { store.backupDaily(); fs.mkdirSync(store.backupDir(), { recursive: true }); shell.openPath(store.backupDir()); return true; }));
   ipcMain.handle('overlay:hide', safe(async () => toggleOverlay(false)));
 }
 
@@ -556,6 +586,8 @@ app.whenReady().then(async () => {
   L.log('App lista; datos en', app.getPath('userData'));
   try { updater.healOnStart(); } catch (e) { L.log('healOnStart: ' + e.message); }
   store.load();
+  if (store.restoredFrom()) setTimeout(() => broadcast('notice', { text: 'Tus datos estaban dañados y se recuperaron del respaldo del ' + store.restoredFrom().slice(6, 16) + '.' }), 6000);
+  try { svc.recoverFromLog(fs.readFileSync(path.join(app.getPath('userData'), 'soporte-lol.log'), 'utf8')); } catch { /* primera vez */ }
   const s = store.get().settings;
   applySettingsSideEffects(s);
   svc.loadMeta();
@@ -584,10 +616,13 @@ app.whenReady().then(async () => {
   setTimeout(lcuLoop, 800); setTimeout(liveLoop, 1500);
   // Completa en segundo plano el rival de línea de tus partidas guardadas (nunca durante una partida)
   setTimeout(() => svc.backfillRivals().catch(() => {}), 30000); setInterval(() => svc.backfillRivals().catch(() => {}), 60000);
+  // Partidas terminadas que falta guardar (ver svc/pendientes.js)
+  setInterval(() => svc.processPending().catch(() => {}), 5000);
+  setInterval(() => store.backupDaily(), 3600000);
 });
 
 app.on('before-quit', () => { quitting = true; L.log('Cerrando la app'); });
 app.on('child-process-gone', (_e, d) => L.log('Proceso interno terminó:', d));
 process.on('exit', (c) => L.log('Salida del proceso, código', c));
-app.on('will-quit', () => { require('electron').globalShortcut.unregisterAll(); hook.stop(); });
+app.on('will-quit', () => { store.flush(); require('electron').globalShortcut.unregisterAll(); hook.stop(); });
 app.on('window-all-closed', () => { /* sigue en la bandeja */ });

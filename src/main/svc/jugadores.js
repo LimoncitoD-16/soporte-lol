@@ -23,7 +23,7 @@ async function scoutQuick(p, queueId) {
 }
 async function scoutHistory(p, quick, queueId) {
   if (!p.puuid || quick.cached) return { ...quick, loading: false };
-  const games = await R.lcuMatches(p.puuid, 10, 3).catch(() => []);
+  const games = await R.lcuMatches(p.puuid, 10, 0).catch(() => []);   // solo la lista: 1 consulta por jugador (antes 4)
   const matches = R.decorate(games).filter(g => !g.remake);
   const agg = matches.length ? A.aggregate(matches) : null;
   const onChamp = matches.filter(g => String(g.championId) === String(p.championId));
@@ -37,7 +37,7 @@ async function scoutHistory(p, quick, queueId) {
     games: matches.length, winrate: agg ? agg.winrate : null, kda: agg && agg.avg ? agg.avg.kda : null,
     champGames: onChamp.length, champWr: onChamp.length ? champWins / onChamp.length : null,
     strengths: agg ? agg.strengths.slice(0, 3) : [], weaknesses: agg ? agg.weaknesses.slice(0, 3) : [],
-    exploit: agg && agg.exploit ? agg.exploit.slice(0, 2) : [], tags: tags.slice(0, 3), private: !matches.length
+    exploit: agg && agg.exploit ? agg.exploit.slice(0, 2).map(x => x.replace(/\{champ:(\d+)\}/g, (m, k) => (champByKey(k) || { name: 'su campeón' }).name)) : [], tags: tags.slice(0, 3), private: !matches.length
   };
   scoutCache.set(p.puuid + ':' + p.championId + ':' + queueId, { at: Date.now(), data });
   return { ...quick, ...data, loading: false };
@@ -77,6 +77,8 @@ async function startScout(session) {
   const selOf = (p) => sel.find(x => (x.puuid && x.puuid === p.puuid) || (x.summonerInternalName && x.summonerInternalName === p.summonerInternalName)) || {};
   const norm = (p) => { const s = selOf(p); return { puuid: p.puuid, championId: p.championId || s.championId || 0, selectedPosition: p.selectedPosition || p.position || '', smite: s.spell1Id === 11 || s.spell2Id === 11, riotId: p.gameName ? p.gameName + '#' + (p.tagLine || '') : (p.summonerName || ''), isMe: p.puuid === meP }; };
   const allies = sortByRole((mineIsOne ? t1 : t2).map(norm)); const enemies = sortByRole((mineIsOne ? t2 : t1).map(norm));
+  // Se anota la partida (número, tu rol y tu rival reales) para guardarla sin falta al terminar
+  { const meT = allies.find(p => p.isMe); const oppT = meT && meT.selectedPosition && enemies.find(p => p.selectedPosition === meT.selectedPosition); R.trackGame(gameId, { queueId, role: (meT && meT.selectedPosition) || '', opp: oppT ? String(oppT.championId) : null, champ: meT ? String(meT.championId) : null }); S.queueId = queueId; }
   // Partida nueva: el rival de la anterior no se queda en el overlay
   if (S.lane) { S.lane = null; S._laneFor = null; emit('lane', null); }
   if (require('../store').get().settings.laneTips !== false) {
@@ -98,18 +100,20 @@ async function startScout(session) {
   all.forEach(([side, i], k) => { S.scout[side][i] = { ...S.scout[side][i], ...quick[k] }; });
   S.scout.status = 'rangos'; emit('scout', S.scout);
   L.log('Pantalla de carga: rangos listos en ' + (Date.now() - S.scout.at) + ' ms');
-  // Fase 2: historial reciente (4 a la vez, rivales primero)
+  // Fase 2: historial reciente. Tu rival va primero, luego los demás rivales y al final tus aliados
+  const order = all.map((_, i) => i).sort((a, b) => rank2(a) - rank2(b));
+  function rank2(i) { const [side, , p] = all[i]; return (side === 'enemies' && p.selectedPosition === S.scout.myPos ? 0 : side === 'enemies' ? 1 : 2) * 10 + i; }
   let idx = 0; let lastEmit = 0;
   const worker = async () => {
     while (idx < all.length) {
-      const k = idx++; const [side, i, p] = all[k];
+      const k = order[idx++]; const [side, i, p] = all[k];
       let r; try { r = await scoutHistory(p, quick[k], queueId); } catch (e) { r = { ...quick[k], loading: false, error: e.message }; }
       if (!live()) return;
       S.scout[side][i] = { ...S.scout[side][i], ...r };
       if (Date.now() - lastEmit > 400) { lastEmit = Date.now(); emit('scout', S.scout); }
     }
   };
-  await Promise.all([worker(), worker(), worker(), worker()]);
+  await Promise.all([1, 2, 3, 4, 5, 6].map(() => worker()));
   if (live()) { S.scout.status = 'listo'; emit('scout', S.scout); L.log('Pantalla de carga: todo listo en ' + (Date.now() - S.scout.at) + ' ms'); }
 }
 

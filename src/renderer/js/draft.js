@@ -8,7 +8,7 @@ function syncDraftFromClient() {
   const allies = cs.myTeam.filter(p => !p.isMe).map(p => p.champion ? p.champion.id : null);
   st.draft.allies = [0, 1, 2, 3].map(i => allies[i] || null);
   st.draft.enemies = [0, 1, 2, 3, 4].map(i => (cs.theirTeam[i] && cs.theirTeam[i].champion) ? cs.theirTeam[i].champion.id : null);
-  st.draft.bans = [...cs.bans.my, ...cs.bans.their].map(b => b.id);
+  st.draft.bans = [...cs.bans.my, ...cs.bans.their].filter(Boolean).map(b => b.id);
   const sig = JSON.stringify([st.draft.role, st.draft.me, st.draft.allies, st.draft.enemies, st.draft.bans]);
   if (sig === st.draft._sig) { if (st.draft.result) paintDraft(st.draft.result); return; }
   st.draft._sig = sig;

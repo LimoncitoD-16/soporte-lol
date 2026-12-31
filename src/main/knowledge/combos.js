@@ -3,6 +3,7 @@
 // AA = ataque básico · F = Destello · P = pasiva · → = después · + = a la vez/rápido
 // Los campeones que no estén aquí (nuevos) reciben una guía generada con sus habilidades oficiales.
 const RAW = {
+  Locke: 'Q>E>W|QEW|E|Q (clavos) → AA para consumirlos|Q → E (salto) → AA a distancia → AA|W para acercarte → E → AA → Q → AA → R cuando esté bajo de vida',
   Aatrox: 'Q>E>W|QEW|E|Q1 → Q2 → Q3 (acierta el filo)|W → Q1 → E para corregir → Q2 → E → Q3|R → Q1 → E+Q2 → W → E+Q3 con F para atrapar',
   Ahri: 'Q>W>E|QEW|R|E → Q|E → Q → W → AA|R hacia el rival → E → Q → R → W → R para escapar o perseguir',
   Akali: 'Q>E>W|QEW|W|Q → AA → Q|E1 → E2 → Q → AA → W para escapar|E1 → R1 → Q → AA → E2 → W → R2 para rematar',

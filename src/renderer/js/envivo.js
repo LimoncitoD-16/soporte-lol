@@ -15,16 +15,13 @@ function renderEnVivo() {
   <div id="goalLive"></div>
   <div id="laneSlot"></div>
   <div id="fightSlot">${fightHtml()}</div><div id="scoutSlot" style="margin-bottom:${st.scout ? '16px' : '0'}">${scoutHtml(st.scout)}</div>
-  <div class="grid g2" style="margin-bottom:16px">
-    <div class="card fade-in">${timersCard()}</div>
-    <div class="card fade-in"><h3>Hechizos rivales</h3><div class="muted small" style="margin-bottom:10px">Toca el hechizo cuando el rival lo use (Flash dura 5:00 base; menos si tiene botas de Ionia o Perspicacia cósmica).</div><div id="flash" class="col"></div></div>
-  </div>
+  <div class="card fade-in" style="margin-bottom:16px">${timersCard()}</div>
   <div class="sect-title"><h2>Buscar jugadores</h2><span>Por Riot ID</span></div>`;
-  bindTimers(el); renderTimers(); renderFlash(); renderLane(); renderGoalLive();
+  bindTimers(el); renderTimers(); renderLane(); renderGoalLive();
 }
 function timersCard() {
-  return `<div class="row between"><div><div class="eyebrow">Timers</div><h3 style="margin:0">Objetivos y enfriamientos</h3></div>
-      <div class="row"><label class="row small muted" title="Inicia timers de Dragón/Barón/Inhibidor solos con los eventos oficiales de la partida"><span class="switch"><input type="checkbox" id="pAuto" ${st.settings.autoTimers ? 'checked' : ''}><span></span></span> Automáticos</label>
+  return `<div class="row between"><div><div class="eyebrow">Timers</div><h3 style="margin:0">Objetivos</h3></div>
+      <div class="row"><label class="row small muted" title="Primera aparición de dragón, larvas, heraldo y barón, y su reaparición, con los datos oficiales de la partida"><span class="switch"><input type="checkbox" id="pAuto" ${st.settings.autoTimers ? 'checked' : ''}><span></span></span> Automáticos</label>
       <label class="row small muted"><span class="switch"><input type="checkbox" id="pSound" ${st.settings.sound ? 'checked' : ''}><span></span></span> Sonido</label>
       <button class="btn sm ghost danger" id="pClear">Limpiar</button></div></div>
     <div class="row" style="margin-top:12px">${PRESETS.map(([l, s, d], i) => `<button class="btn preset" data-preset="${i}"><span>${esc(l)}</span><small>${esc(d)}</small></button>`).join('')}</div>
@@ -107,7 +104,7 @@ function addCustomTimer() {
 }
 function renderTimers() {
   const el = $('#timers'); if (!el) return;
-  if (!st.timers.length) { el.innerHTML = `<div class="muted small" style="grid-column:1/-1">Sin timers activos. Usa los botones de arriba o activa los automáticos para que Dragón y Barón se cuenten solos al morir.</div>`; return; }
+  if (!st.timers.length) { el.innerHTML = `<div class="muted small" style="grid-column:1/-1">Sin timers activos. Con los automáticos, la app cuenta sola cuándo sale cada objetivo y cuándo reaparece.</div>`; return; }
   el.innerHTML = st.timers.map(t => `<div class="timer" data-t="${t.id}"><button class="btn sm ghost x" data-del="${t.id}">${U.svg('x', 'width="12"')}</button><div class="lbl">${esc(t.label)}</div><div class="t">--:--</div><div class="small muted">${t.auto ? 'automático' : t.kind}</div><div class="bar"></div></div>`).join('');
   $$('[data-del]', el).forEach(b => b.onclick = () => call('timer:remove', +b.dataset.del));
   tickTimers();
@@ -129,24 +126,6 @@ function tickTimers() {
       if (left <= 0 && !alerted[t.id + 'd']) { alerted[t.id + 'd'] = 1; U.beep('done', st.settings.volume); }
     }
   }
-  $$('.spell-btn[data-end]').forEach(b => { const left = (+b.dataset.end - now) / 1000; const cd = b.querySelector('.cd'); if (left > 0) cd.textContent = U.fmtTime(left); else { cd.remove(); b.removeAttribute('data-end'); } });
-}
-function renderFlash() {
-  const el = $('#flash'); if (!el) return;
-  const lg = st.liveGame;
-  let enemies = lg ? lg.players.filter(p => !p.ally) : [];
-  if (!enemies.length && st.draft.enemies.some(Boolean) && U.dd && U.dd.spells.SummonerFlash) {
-    const f = U.dd.spells.SummonerFlash;
-    enemies = st.draft.enemies.filter(Boolean).map(id => { const c = champByIdUI(id); return { champion: c, riotId: 'Del draft', spells: [{ id: f.id, name: f.name, image: f.image, cooldown: f.cooldown }] }; });
-  }
-  if (!enemies.length) { el.innerHTML = '<div class="muted small">Se llenará al iniciar la partida (o usa los timers de arriba manualmente).</div>'; return; }
-  el.innerHTML = enemies.map((p, i) => `<div class="flash-row">${champIcon(p.champion, 'sm')}<div style="flex:1;min-width:0"><b class="ellipsis" style="display:block">${esc(p.champion ? p.champion.name : '?')}</b><span class="muted small ellipsis" style="display:block">${esc(p.riotId || '')}</span></div>
-    ${(p.spells || []).filter(Boolean).map((s, j) => `<button class="spell-btn" data-sp="${i}-${j}" title="${esc(s.name)} (${s.cooldown}s)"><img src="${U.spellImg(s.image)}"></button>`).join('')}</div>`).join('');
-  $$('[data-sp]', el).forEach(b => b.onclick = () => {
-    const [i, j] = b.dataset.sp.split('-').map(Number); const p = enemies[i]; const s = p.spells.filter(Boolean)[j];
-    call('timer:add', { label: (p.champion ? p.champion.name : 'Rival') + ' · ' + s.name, seconds: s.cooldown, kind: 'hechizo' });
-    b.dataset.end = Date.now() + s.cooldown * 1000; if (!b.querySelector('.cd')) b.insertAdjacentHTML('beforeend', '<span class="cd"></span>');
-  });
 }
 const mnDraft = { enemy: null, mine: null };
 function renderMnotes() {

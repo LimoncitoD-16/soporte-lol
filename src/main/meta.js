@@ -11,9 +11,10 @@ const lcu = require('./lcu');
 const L = require('./log');
 
 const FILE = () => path.join(app.getPath('userData'), 'meta-stats.json');
-const MAX_PLAYERS = 300;           // jugadores revisados por actualización
+const MAX_PLAYERS = 600;           // jugadores revisados por actualización
 const GAP_MS = 900;               // pausa entre jugadores (no satura el cliente)
 const REFRESH_H = 12;              // cada cuánto se vuelve a juntar (solo suma partidas nuevas)
+const MIN_GAMES = 10;               // con menos partidas no se muestra como build de los mejores
 const PAGES = 3;                   // hasta 60 partidas por jugador (20 por página)
 let DB = null; let running = false; let progress = null;
 let deps = null; // { dd, canRun, riot, getSettings, onUpdate }
@@ -107,15 +108,20 @@ async function refresh(force = false) {
   try {
     if (DB.patch !== patch) {
       const prevPatch = DB.patch && DB.games ? { patch: DB.patch, data: DB.data } : (DB.prev || null);
-      DB = { patch, updatedAt: 0, players: 0, games: 0, tiers: [], data: {}, seen: DB.seen || {}, prev: prevPatch };
+      DB = { patch, updatedAt: 0, players: 0, games: 0, tiers: [], data: {}, seen: DB.seen || {}, prev: prevPatch, chk: {} };
     }
     if (!DB.prev) { const [ma, mi] = patch.split('.').map(Number); DB.prev = { patch: ma + '.' + Math.max(1, mi - 1), data: {} }; }
     if (!DB.pls) { DB.pls = {}; DB.plBase = DB.players || 0; }
-    const { players, tiers } = await apexPlayers();
+    if (!DB.chk) DB.chk = {};
+    const got = await apexPlayers(); const tiers = got.tiers; const since = Date.now() - REFRESH_H * 3600000;
+    // Primero los que nunca se han revisado y luego los más viejos: así, aunque cierres la app, la siguiente vez sigue donde se quedó
+    const pid = (p) => p.puuid.slice(0, 16);
+    const players = got.players.filter(p => (DB.chk[pid(p)] || 0) < since || force).sort((a, b) => (DB.chk[pid(a)] || 0) - (DB.chk[pid(b)] || 0));
+    if (got.players.length && !players.length) { DB.updatedAt = Date.now(); save(); return; }
     if (!players.length) { L.log('meta: sin jugadores de élite disponibles'); progress = { done: 0, total: 0, error: 'El cliente no dio la clasificación de los mejores jugadores.' }; return; }
     DB.tiers = tiers;
     progress = { done: 0, total: players.length };
-    L.log('meta: revisando partidas de', players.length, 'jugadores de', tiers.join(', '));
+    L.log('meta: revisando partidas de', players.length, 'jugadores (de', got.players.length, 'en', tiers.join(', ') + ')');
     for (const pl of players) {
       while (!deps.canRun()) await sleep(15000);      // nunca durante una partida o la selección
       try {
@@ -126,16 +132,17 @@ async function refresh(force = false) {
           let recent = 0;
           for (const g of games) {
             const gp = patchOf(g.gameVersion); if (gp === patch || (DB.prev && gp === DB.prev.patch)) recent++;
-            const id = String(g.gameId); if (DB.seen[id]) continue;
+            const id = g.gameId + ':' + pl.puuid.slice(0, 6); if (DB.seen[id] || DB.seen[String(g.gameId)]) continue;   // por jugador: la misma partida puede traer a varios
             if (addGame(g, patch, pl.puuid)) { DB.seen[id] = 1; if (gp === patch) DB.games++; added++; }
           }
           if (games.length < 20 || recent === 0) break;   // ya no hay partidas recientes
           await sleep(300);
         }
         if (added) { DB.pls[pl.puuid.slice(0, 16)] = 1; DB.players = (DB.plBase || 0) + Object.keys(DB.pls).length; }
-      } catch (e) { /* jugador sin historial visible */ }
+        DB.chk[pid(pl)] = Date.now();
+      } catch (e) { if (/ECONN|conectado/.test(e.message)) { L.log('meta: pausa, se cerró el cliente'); save(); return; } DB.chk[pid(pl)] = Date.now(); /* jugador sin historial visible */ }
       progress.done++;
-      if (progress.done % 15 === 0) { trimSeen(); save(); deps.onUpdate && deps.onUpdate(status()); }
+      if (progress.done % 5 === 0) { trimSeen(); save(); deps.onUpdate && deps.onUpdate(status()); }
       await sleep(GAP_MS);
     }
     DB.updatedAt = Date.now(); save();
@@ -172,22 +179,25 @@ function proBuild(champ, role) {
   load();
   const dd = deps.dd(); const B = require('./knowledge/builds'); const C = require('./knowledge/champions');
   const d = merged(String(champ.key) + ':' + role);
-  if (!d || d.g < 3) return { available: false, games: d ? d.g : 0, status: status() };
+  if (!d || d.g < MIN_GAMES) return { available: false, games: d ? d.g : 0, need: MIN_GAMES, status: status() };
   const page = top(d.page)[0]; const ids = page[0].split(',').map(Number);
   const runes = B.resolveRunes(dd, ids);
   const sh = (top(d.shards)[0] || [''])[0].split(',').map(Number).filter(Boolean);
   const sp = (top(d.spells)[0] || [''])[0].split(',').map(k => (dd.spellByKey[k] || {}).id).filter(Boolean);
   const spells = B.resolveSpells(dd, sp.includes('SummonerFlash') ? ['SummonerFlash', ...sp.filter(x => x !== 'SummonerFlash')] : sp);
-  const itemsRanked = top(d.items).slice(0, 8);
-  const boots = top(d.boots)[0];
-  const core = itemsRanked.slice(0, boots ? 5 : 6).map(([id]) => B.itemLite(dd, Number(id))).filter(Boolean);
-  if (boots) core.splice(Math.min(1, core.length), 0, B.itemLite(dd, Number(boots[0])));
+  const itemsRanked = top(d.items).slice(0, 9); const slots = B.slotsFor(role);
+  // Si el historial no trae las botas (en bot van en su propio espacio), se usan las de la build recomendada
+  const own = B.build(dd, champ, role).core.map(x => x.id); const isB = (id) => B.isBoots(dd.items[String(id)] || {});
+  const boots = (top(d.boots)[0] || [])[0] || own.find(isB);
+  const ids2 = B.legal([...itemsRanked.map(([id]) => id), ...own.filter(id => !isB(id))]);
+  const core = ids2.slice(0, boots ? slots - 1 : slots).map(id => B.itemLite(dd, id)).filter(Boolean);
+  if (boots) core.splice(Math.min(1, core.length), 0, B.itemLite(dd, Number(boots)));
   const allGames = Object.values(DB.data).reduce((a, x) => a + x.g, 0);
   return {
     available: true, pro: true,
     champion: { id: champ.id, name: champ.name, image: champ.image.full, title: champ.title },
     role, roleName: C.ROLE_NAMES[role], archetype: 'pro', archetypeName: 'De los mejores', patch: dd.version,
-    runes, shards: B.shardLite(sh.length === 3 ? sh : [5008, 5008, 5011]), spells, start: [], core: core.filter(Boolean).slice(0, 6), situational: [],
+    runes, shards: B.shardLite(sh.length === 3 ? sh : [5008, 5008, 5011]), spells, start: [], core: core.filter(Boolean).slice(0, slots), situational: [],
     stats: {
       games: d.g, winrate: pct(d.w, d.g), pickrate: allGames ? Math.round(d.g / allGames * 1000) / 10 : 0,
       page: { games: page[1][0], usage: pct(page[1][0], d.g), winrate: pct(page[1][1], page[1][0]) },

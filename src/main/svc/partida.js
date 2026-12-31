@@ -1,14 +1,18 @@
 // Servicios: partida
-const { dd, live, TF, skills, coach, S, emit, champById, champFromLiveName, lite } = require('./core');
+const { dd, live, A, builds, TF, skills, coach, S, emit, champById, champFromLiveName, lite } = require('./core');
 const R = require('./registro');
 
 // ------------- Bucle de partida en vivo -------------
+// Tiempos de la temporada 2026: Atakhan ya no existe y el Barón vuelve a salir al 20:00.
 const RESPAWN = { Dragon: 300, Elder: 360, Baron: 360, Inhib: 300 };
+const FIRST = [['dragon', 'Dragón', 300], ['larvas', 'Larvas del Vacío', 480], ['heraldo', 'Heraldo', 900], ['baron', 'Barón Nashor', 1200]];
+const FIRST_SWIFT = [['dragon', 'Dragón', 300], ['baron', 'Barón Nashor', 720]];   // Partida rápida: sin larvas ni heraldo
 // Fin de partida: se limpia todo (timers, recordatorios, voz) para que no siga contando cosas
 function endLive(reason) {
   if (!S.liveGame && !S.timers.some(t => t.auto)) return;
   require('../log').log('Partida terminada (' + reason + '): limpiando timers y avisos');
   S.liveGame = null; S.processedEvents.clear(); S.liveGameId = null; S._rem = null; S._voice = null; S._fight = null; S._fightSig = null; S.lane = null; S._laneFor = null; S._clockFor = null;
+  R.attachGoal(); S.goal = null; S._goalFor = null; S._firstFor = null; S.queueId = null;
   S.timers = []; emitTimers(); S.overlayPinned = null; S._skillSig = null; S._guide = null;
   emit('lane', null); emit('liveGame', null); R.refreshActiveNotes();
 }
@@ -43,21 +47,8 @@ async function pollLive(settings) {
   if (gameTime >= 2 && S._clockFor !== gameId) { S._clockFor = gameId; emit('gameClock', { gameId, gameTime }); }
   if (gameId !== S.liveGameId) { S.liveGameId = gameId; S.processedEvents.clear(); S.timers = S.timers.filter(t => !t.auto); emitTimers(); }
 
-  // Timers automáticos desde eventos oficiales de la partida
-  if (settings.autoTimers && data.events && data.events.Events) {
-    for (const ev of data.events.Events) {
-      if (S.processedEvents.has(ev.EventID)) continue;
-      S.processedEvents.add(ev.EventID);
-      let label = null; let dur = 0;
-      if (ev.EventName === 'DragonKill') { if (ev.DragonType === 'Elder') { label = 'Dragón Ancestral'; dur = RESPAWN.Elder; } else { label = 'Dragón'; dur = RESPAWN.Dragon; } }
-      else if (ev.EventName === 'BaronKill') { label = 'Barón Nashor'; dur = RESPAWN.Baron; }
-      else if (ev.EventName === 'InhibKilled') { label = 'Inhibidor'; dur = RESPAWN.Inhib; }
-      if (label) {
-        const remaining = dur - (gameTime - ev.EventTime);
-        if (remaining > 5) addTimer({ label, seconds: remaining, total: dur, kind: 'objetivo', auto: true });
-      }
-    }
-  }
+  // Timers automáticos: primera aparición de cada objetivo y reaparición según los eventos oficiales de la partida
+  if (settings.autoTimers) autoTimers(data, gameTime);
   // Siguiente habilidad a subir (según tu nivel, tus puntos y cómo va tu partida)
   let nextSkill = null;
   try {
@@ -99,6 +90,13 @@ async function pollLive(settings) {
   try { reminders(data, me, gameTime); } catch { /* opcional */ }
   if (first || sig !== S._lgSig) { S._lgSig = sig; emit('liveGame', lg); }
   if (first && me) {
+    const lpos = (me.position || '').toUpperCase();
+    const foe = lpos && data.allPlayers.find(p => p.team !== myTeam && (p.position || '').toUpperCase() === lpos);
+    const fc = foe && champFromLiveName(foe);
+    if (A.ALL_ROLES.includes(lpos)) R.confirmLive(lpos, fc && fc.key);
+  }
+  R.attachGoal();
+  if (first && me) {
     const myC = champFromLiveName(me);
     const pos = (me.position || '').toUpperCase();
     if (myC) R.setOverlayBuild(myC.id, pos || null, players.filter(p => !p.ally && p.champion).map(p => p.champion.id));
@@ -106,9 +104,41 @@ async function pollLive(settings) {
 }
 
 // ------------- Timers -------------
+function autoTimers(data, gameTime) {
+  const gd = data.gameData || {}; const evs = (data.events && data.events.Events) || [];
+  const mode = String(gd.gameMode || '').toUpperCase(); const rift = !gd.mapNumber || gd.mapNumber === 11;
+  const swift = mode === 'SWIFTPLAY' || S.queueId === 480;
+  const done = (k) => evs.some(e => (k === 'dragon' && e.EventName === 'DragonKill') || (k === 'larvas' && e.EventName === 'HordeKill') || (k === 'heraldo' && e.EventName === 'HeraldKill') || (k === 'baron' && e.EventName === 'BaronKill'));
+  if (rift && (mode === 'CLASSIC' || swift) && S._firstFor !== S.liveGameId && gameTime > 0) {
+    S._firstFor = S.liveGameId;
+    for (const [k, label, at] of swift ? FIRST_SWIFT : FIRST) if (at - gameTime > 5 && !done(k)) addTimer({ label, seconds: at - gameTime, total: at, kind: 'objetivo', auto: true, key: k });
+  }
+  const teamOf = (name) => { const n = String(name || '').split('#')[0]; const p = (data.allPlayers || []).find(x => [x.riotIdGameName, x.summonerName, x.riotId].some(v => v && String(v).split('#')[0] === n)); return p ? p.team : null; };
+  for (const ev of evs) {
+    if (S.processedEvents.has(ev.EventID)) continue;
+    S.processedEvents.add(ev.EventID);
+    let label = null; let dur = 0; let key = null;
+    if (ev.EventName === 'DragonKill') {
+      key = 'dragon';
+      // Con el 4.º dragón de un equipo ya hay alma: el siguiente es el Ancestral
+      const upTo = evs.filter(e => e.EventName === 'DragonKill' && e.DragonType !== 'Elder' && e.EventTime <= ev.EventTime);
+      const cnt = {}; for (const e of upTo) { const t = teamOf(e.KillerName); if (t) cnt[t] = (cnt[t] || 0) + 1; }
+      const elder = ev.DragonType === 'Elder' || Object.values(cnt).some(n => n >= (swift ? 2 : 4));
+      label = elder ? 'Dragón Ancestral' : 'Dragón'; dur = elder ? RESPAWN.Elder : RESPAWN.Dragon;
+    } else if (ev.EventName === 'BaronKill') { key = 'baron'; label = 'Barón Nashor'; dur = RESPAWN.Baron; }
+    else if (ev.EventName === 'InhibKilled') { label = 'Inhibidor'; dur = RESPAWN.Inhib; }
+    else if (ev.EventName === 'HordeKill') key = 'larvas';
+    else if (ev.EventName === 'HeraldKill') key = 'heraldo';
+    if (key && S.timers.some(t => t.key === key)) { S.timers = S.timers.filter(t => t.key !== key); emitTimers(); }
+    if (label) {
+      const remaining = dur - (gameTime - ev.EventTime);
+      if (remaining > 5) addTimer({ label, seconds: remaining, total: dur, kind: 'objetivo', auto: true, key });
+    }
+  }
+}
 let timerSeq = 1;
-function addTimer({ label, seconds, total, kind = 'manual', auto = false }) {
-  const t = { id: timerSeq++, label, endsAt: Date.now() + seconds * 1000, total: total || seconds, kind, auto };
+function addTimer({ label, seconds, total, kind = 'manual', auto = false, key = null }) {
+  const t = { id: timerSeq++, label, endsAt: Date.now() + seconds * 1000, total: total || seconds, kind, auto, key };
   S.timers.push(t); emitTimers(); return t;
 }
 function removeTimer(id) { S.timers = S.timers.filter(t => t.id !== id); emitTimers(); }
@@ -125,48 +155,30 @@ setInterval(() => {
 function reminders(data, me, gameTime) {
   const st = require('../store');
   const cfg = st.get().settings.reminders || {};
-  const R = S._rem || (S._rem = { lastWard: 0, objs: {}, items: {}, lv6: false });
+  const M = S._rem || (S._rem = { lastWard: 0, objs: {}, items: {} });
   const out = [];
   const active = data.activePlayer || {};
   const dead = me && me.isDead;
-  if (cfg.wards && gameTime > 90 && !dead && gameTime - R.lastWard > 180) {
-    R.lastWard = gameTime;
+  if (cfg.wards && gameTime > 90 && !dead && gameTime - M.lastWard > 180) {
+    M.lastWard = gameTime;
     out.push({ kind: 'vision', text: 'Sugerencia: podría ser buen momento para poner una guardia o revisar el río.' });
   }
   if (cfg.objectives) {
     for (const t of S.timers) {
       const left = (t.endsAt - Date.now()) / 1000;
-      if (t.kind === 'objetivo' && left <= 60 && left > 45 && !R.objs[t.id]) { R.objs[t.id] = 1; out.push({ kind: 'objetivo', text: `${t.label} aparece en 1:00. Si tu línea lo permite, podrías acercarte y poner visión.` }); }
+      if (t.kind === 'objetivo' && left <= 60 && left > 45 && !M.objs[t.id]) { M.objs[t.id] = 1; out.push({ kind: 'objetivo', text: `${t.label} aparece en 1:00. Si tu línea lo permite, podrías acercarte y poner visión.` }); }
     }
   }
   if (cfg.gold && S.overlayBuild && active.currentGold != null && !dead) {
-    const owned = new Set((me && me.items || []).map(i => i.itemID));
+    const inv = ((me && me.items) || []).map(i => i.itemID); const owned = new Set(inv);
     const next = S.overlayBuild.core.find(it => !owned.has(it.id));
-    if (next && active.currentGold >= next.gold && !R.items[next.id] && gameTime > 120) {
-      R.items[next.id] = 1;
-      out.push({ kind: 'oro', text: `Ya te alcanza para ${next.name} (${next.gold}). Cuando te convenga, podrías regresar a comprar.`, item: next });
-    }
-  }
-  if (cfg.level6 && !R.lv6 && (active.level || 0) >= 6) { R.lv6 = true; out.push({ kind: 'nivel', text: 'Nivel 6: tu definitiva ya está disponible.' }); }
-  // Ítems legendarios completados por los rivales (visibles en el marcador del juego)
-  if (cfg.enemyItems !== false) {
-    const myTeam = me ? me.team : null;
-    R.enemyItems = R.enemyItems || {};
-    for (const p of (data.allPlayers || [])) {
-      if (!myTeam || p.team === myTeam) continue;
-      const id = p.riotId || p.summonerName;
-      const legend = (p.items || []).map(i => i.itemID).filter(x => { const it = dd.state.items[String(x)]; return it && it.gold && it.gold.total >= 2200 && (!it.into || !it.into.length) && !(it.tags || []).includes('Consumable'); });
-      if (!R.enemyItems[id]) { R.enemyItems[id] = new Set(legend); continue; } // primera vez: solo memoriza
-      for (const x of legend) {
-        if (R.enemyItems[id].has(x)) continue;
-        R.enemyItems[id].add(x);
-        const c = champFromLiveName(p); const it = dd.state.items[String(x)];
-        const n = R.enemyItems[id].size;
-        out.push({ kind: 'item', text: `${c ? c.name : 'Un rival'} completó ${it.name} (${n}.º objeto). Ten en cuenta su nuevo pico de poder.`, image: it.image && it.image.full });
-      }
+    const cost = next ? builds.remainingCost(dd.state, next.id, inv) : 0;     // descuenta los componentes que ya tienes
+    if (next && active.currentGold >= cost && !M.items[next.id] && gameTime > 120) {
+      M.items[next.id] = 1;
+      out.push({ kind: 'oro', text: `Ya te alcanza para ${next.name} (te falta pagar ${cost}).`, item: next });
     }
   }
   for (const r of out) { emit('reminder', { ...r, sound: cfg.sound !== false, at: Date.now() }); R.speak(r.text.replace(/^Sugerencia: /, ''), 'reminder'); }
 }
 
-module.exports = { RESPAWN, endLive, pollLive, timerSeq, addTimer, removeTimer, clearTimers, emitTimers, reminders };
+module.exports = { RESPAWN, autoTimers, endLive, pollLive, timerSeq, addTimer, removeTimer, clearTimers, emitTimers, reminders };

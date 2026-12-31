@@ -37,7 +37,7 @@ async function githubCandidate(repo) {
   const rel = await res.json();
   const asset = (rel.assets || []).find(a => NAME_RE.test(a.name));
   if (!asset) return null;
-  return { source: 'github', version: String(rel.tag_name || '').replace(/^v/i, ''), url: asset.browser_download_url, name: asset.name, notes: rel.body || '', size: asset.size };
+  return { source: 'github', version: String(rel.tag_name || '').replace(/^v/i, ''), url: asset.browser_download_url, name: asset.name, notes: rel.body || '', size: asset.size, digest: asset.digest || null };
 }
 
 async function check(repo) {
@@ -49,6 +49,19 @@ async function check(repo) {
   return { current: app.getVersion(), available: newer[0] || null, ghError, checkedAt: Date.now() };
 }
 
+function verify(f, c) {
+  const st = fs.statSync(f);
+  if (c.size && st.size !== c.size) throw new Error('La descarga quedó incompleta. Intenta de nuevo.');
+  const head = Buffer.alloc(2); const fd = fs.openSync(f, 'r'); fs.readSync(fd, head, 0, 2, 0);
+  if (head.toString('latin1') !== 'MZ') { fs.closeSync(fd); throw new Error('El archivo descargado no es un programa válido.'); }
+  const m = /^sha256:([0-9a-f]{64})$/i.exec(c.digest || '');
+  if (m) {
+    const h = require('crypto').createHash('sha256'); const buf = Buffer.alloc(4 << 20); let n; let pos = 0;
+    while ((n = fs.readSync(fd, buf, 0, buf.length, pos)) > 0) { h.update(buf.subarray(0, n)); pos += n; }
+    if (h.digest('hex') !== m[1].toLowerCase()) { fs.closeSync(fd); throw new Error('El archivo descargado no coincide con el publicado en GitHub. No se instaló nada.'); }
+  }
+  fs.closeSync(fd);
+}
 async function download(c, onProgress) {
   const dest = path.join(exeDir(), c.name);
   const res = await net.fetch(c.url);
@@ -66,6 +79,8 @@ async function download(c, onProgress) {
       if (onProgress && total) onProgress(Math.round(got / total * 100));
     }
   } finally { fs.closeSync(fd); }
+  // Antes de instalar se comprueba que el archivo llegó completo y es el mismo que publicó GitHub
+  try { verify(tmp, c); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* nada */ } throw e; }
   fs.renameSync(tmp, dest);
   return dest;
 }
@@ -99,6 +114,7 @@ async function apply(c, onProgress) {
   const target = installed || file;
   const child = spawn(target, [], { detached: true, stdio: 'ignore', cwd: path.dirname(target) });
   child.unref();
+  try { require('./store').flush(); } catch { /* nada */ }
   setTimeout(() => app.exit(0), 1500); // la nueva versión toma el control
   return target;
 }
@@ -125,4 +141,4 @@ function healOnStart() {
 
 function openFolder() { shell.openPath(exeDir()); }
 
-module.exports = { healOnStart, check, apply, openFolder, exeDir };
+module.exports = { verify, healOnStart, check, apply, openFolder, exeDir };

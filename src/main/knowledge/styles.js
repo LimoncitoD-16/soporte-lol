@@ -112,7 +112,7 @@ function pickItems(dd, st, champ, n = 5, key = '') {
   const pref = (dmg === 'AP' && st.apItems) ? st.apItems : st.items;
   const out = [];
   const names = new Set();
-  const push = (id) => { const it = dd.items[String(id)]; if (!it || names.has(it.name) || out.length >= n) return; names.add(it.name); out.push(Number(id)); };
+  const push = (id) => { const it = dd.items[String(id)]; if (!it || names.has(it.name) || out.length >= n || out.some(x => B.clash(x, id))) return; names.add(it.name); out.push(Number(id)); };
   // nada de mezclar daño físico y mágico (salvo estilos de tanque, que no llevan ninguno)
   const excl = st.exclude.concat(dmg === 'AP' ? ['Damage', 'CriticalStrike', 'ArmorPenetration', 'LifeSteal'] : ['SpellDamage', 'MagicPenetration']);
   pref.filter(id => B.validItem(dd, id) && B.isLegendary(dd.items[String(id)]) && (st.force || !(dd.items[String(id)].tags || []).some(x => excl.includes(x) && !st.items.concat(st.apItems || []).includes(id) || (dmg !== 'AP' && x === 'SpellDamage') || (dmg === 'AP' && x === 'CriticalStrike')))).forEach(push);
@@ -155,7 +155,7 @@ function styleBuild(dd, champ, role, styleKey) {
   const r = role || C.rolesOf(champ)[0] || 'MIDDLE';
   const ranged = C.isRanged(champ);
   const runes = B.resolveRunes(dd, ranged ? st.runes.ranged : st.runes.melee);
-  const items = pickItems(dd, st, champ, 5, styleKey);
+  const items = pickItems(dd, st, champ, B.slotsFor(r) - 1, styleKey);
   const boot = st.boots.find(id => B.validItem(dd, id)) || Number((Object.entries(dd.items).find(([, it]) => B.isBoots(it)) || [0])[0]);
   const core = [items[0], boot, ...items.slice(1)].filter(Boolean);
   const startIds = r === 'UTILITY' ? [3865, 2003] : r === 'JUNGLE' ? [st.wants === 'AP' ? 1101 : (styleKey === 'vida' || styleKey === 'resistencias') ? 1103 : 1102, 2031]
@@ -201,7 +201,7 @@ function randomRoll(dd, { champ: lockChamp, role: lockRole, playable = true } = 
   if (playable && role !== 'JUNGLE' && sp.some(s => s.id === 'SummonerSmite')) sp = shuffle(spells.filter(s => s.id !== 'SummonerSmite')).slice(0, 2);
   const legend = shuffle(Object.entries(dd.items).filter(([, it]) => B.isLegendary(it)));
   const names = new Set(); const items = [];
-  for (const [id, it] of legend) { if (names.has(it.name)) continue; names.add(it.name); items.push(Number(id)); if (items.length >= 5) break; }
+  for (const [id, it] of legend) { if (names.has(it.name) || items.some(x => B.clash(x, id))) continue; names.add(it.name); items.push(Number(id)); if (items.length >= B.slotsFor(role) - 1) break; }
   const bootsList = Object.entries(dd.items).filter(([, it]) => B.isBoots(it));
   const boots = bootsList.length ? Number(rnd(bootsList)[0]) : null;
   const core = [items[0], boots, ...items.slice(1)].filter(Boolean);

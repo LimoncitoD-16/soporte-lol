@@ -3,6 +3,8 @@
 const { $, esc, call } = U;
 const L = { scout: null };
 const TIER = { IRON: 'Hierro', BRONZE: 'Bronce', SILVER: 'Plata', GOLD: 'Oro', PLATINUM: 'Platino', EMERALD: 'Esmeralda', DIAMOND: 'Diamante', MASTER: 'Maestro', GRANDMASTER: 'Gran Maestro', CHALLENGER: 'Retador' };
+// "le ganas 3-1", "te gana 1-2" o "van 1-1" según tu historial contra ese campeón
+const versus = (v) => { const l = v.games - v.wins; return v.wins > l ? `le ganas ${v.wins}-${l}` : v.wins < l ? `te gana ${l}-${v.wins}` : `van ${v.wins}-${l}`; };
 const pct = (x) => Math.round(x * 100) + '%';
 const short = (id) => esc(String(id || '').split('#')[0] || 'Jugador');
 
@@ -18,7 +20,7 @@ function card(p, enemy, myPos) {
   const season = !r || !(r.wins + r.losses) ? '' : r.losses || p.isMe ? `<span class="ld-season">${pct(r.wins / (r.wins + r.losses))} · ${r.wins + r.losses} part.</span>` : `<span class="ld-season">${r.wins} victorias</span>`;
   const champName = p.champion ? esc(p.champion.name) : 'su campeón';
   if (p.loading) return `<div class="${cls}">
-    ${p.isMe ? '<span class="ld-flag">Tú</span>' : isRival ? `<span class="ld-flag rv">Tu rival${p.vsMe ? ' · le llevas ' + p.vsMe.wins + 'V ' + (p.vsMe.games - p.vsMe.wins) + 'D' : ''}</span>` : ''}
+    ${p.isMe ? '<span class="ld-flag">Tú</span>' : isRival ? `<span class="ld-flag rv">Tu rival${p.vsMe ? ' · ' + versus(p.vsMe) : ''}</span>` : ''}
     <div class="ld-top"><span class="ld-tier" style="--tc:${color}">${rk}</span>${season}</div>
     <div class="ld-name">${short(p.riotId)}</div>
     <div class="ld-line wait"><span class="ld-wait"><span></span><span></span><span></span></span> Revisando historial…</div></div>`;
@@ -30,7 +32,7 @@ function card(p, enemy, myPos) {
   const notes = enemy ? [...(p.exploit || []), ...(p.weaknesses || [])] : (p.strengths || []);
   const note = notes[0];
   return `<div class="${cls}">
-    ${p.isMe ? '<span class="ld-flag">Tú</span>' : isRival ? `<span class="ld-flag rv">Tu rival${p.vsMe ? ' · le llevas ' + p.vsMe.wins + 'V ' + (p.vsMe.games - p.vsMe.wins) + 'D' : ''}</span>` : ''}
+    ${p.isMe ? '<span class="ld-flag">Tú</span>' : isRival ? `<span class="ld-flag rv">Tu rival${p.vsMe ? ' · ' + versus(p.vsMe) : ''}</span>` : ''}
     <div class="ld-top"><span class="ld-tier" style="--tc:${color}">${rk}</span>${season}</div>
     <div class="ld-name">${short(p.riotId)}</div>
     <div class="ld-line">${p.winrate != null ? `<b class="${p.winrate >= 0.55 ? 'good' : p.winrate < 0.45 ? 'bad' : ''}">${pct(p.winrate)}</b> en ${p.games} recientes` : ''}${p.kda != null ? ` · KDA ${p.kda.toFixed(1)}` : ''}</div>

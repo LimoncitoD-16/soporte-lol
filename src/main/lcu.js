@@ -63,8 +63,9 @@ function riotInstallDirs() {
   return out;
 }
 
-let psTried = 0;
+let psTried = 0; let psWait = 30000;
 async function discover() {
+  let known = false;
   // 1) lockfile en rutas conocidas (rápido y sin procesos externos)
   for (const dir of [...riotInstallDirs(), ...candidateDirs()]) {
     try {
@@ -72,12 +73,15 @@ async function discover() {
       const c = parseLockfile(txt);
       if (c) return c;
     } catch { /* sigue buscando */ }
+    // Si la carpeta de LoL existe pero no tiene lockfile, el cliente está cerrado: no hace falta buscar el proceso
+    if (!known) try { known = fs.existsSync(path.join(dir, 'LeagueClient.exe')); } catch { /* nada */ }
   }
+  if (known) return null;
   // 2) respaldo: línea de comandos del proceso (solo de vez en cuando)
-  if (Date.now() - psTried > 30000) {
-    psTried = Date.now();
+  if (Date.now() - psTried > psWait) {
+    psTried = Date.now(); psWait = Math.min(psWait * 2, 10 * 60000);
     const proc = await fromProcess();
-    if (proc) { if (proc.installDir) leaguePath = leaguePath || proc.installDir; return proc; }
+    if (proc) { psWait = 30000; if (proc.installDir) leaguePath = leaguePath || proc.installDir; return proc; }
   }
   return null;
 }

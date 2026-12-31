@@ -54,8 +54,8 @@ const ITEMS = {
   ap_bruiser:   { start: [1056, 2003], core: [4633, 3047, 3115, 6653, 3157, 3089] },
   mage_support: { start: [3865, 2003], core: [6653, 3020, 3165, 3157, 3089, 3135] },
   adc_crit:     { start: [1055, 2003], core: [6672, 3006, 3031, 3094, 3036, 3072] },
-  adc_onhit:    { start: [1055, 2003], core: [3153, 3006, 3124, 3091, 3302, 3036] },
-  adc_caster:   { start: [1055, 2003], core: [3004, 3158, 6694, 3071, 3036, 3026] },
+  adc_onhit:    { start: [1055, 2003], core: [3153, 3006, 3124, 3091, 3302, 6672] },
+  adc_caster:   { start: [1055, 2003], core: [3004, 3158, 3078, 6694, 6676, 3026] },
   jungle_fighter:{ start: [1101, 2031], core: [6610, 3047, 3071, 3053, 6333, 3026] },
   jungle_assassin:{ start: [1102, 2031], core: [3142, 3158, 6694, 3814, 6676, 3156] },
   jungle_ap:    { start: [1101, 2031], core: [3100, 3020, 4645, 3089, 3157, 3135] }
@@ -309,7 +309,7 @@ function build(dd, champ, role, enemies = []) {
     runes, shards: shardLite(shards),
     spells: resolveSpells(dd, spellIds),
     start: start.ids.map(id => itemLite(dd, id)).filter(Boolean),
-    core: core.ids.slice(0, 6).map(id => itemLite(dd, id)).filter(Boolean),
+    core: fillSlots(dd, core.ids, role, arch).map(id => itemLite(dd, id)).filter(Boolean),
     situational: altResolved,
     verification: {
       patch: dd.version,
@@ -324,6 +324,7 @@ function build(dd, champ, role, enemies = []) {
 
 function tipsFor(arch, champ, role) {
   const t = [];
+  if (role === 'BOTTOM') t.push('Al completar tu misión de rol, las botas pasan a su propio espacio: te caben 6 objetos además de las botas.');
   if (/mage_burst|ap_assassin|ad_assassin|jungle_assassin/.test(arch)) t.push('Busca objetivos frágiles y aislados; tu ventana de daño es corta.');
   if (/mage_battle|juggernaut|bruiser/.test(arch)) t.push('Tu fuerza está en peleas largas: entra después de que el rival gaste su control.');
   if (/tank/.test(arch)) t.push('Inicia peleas o protege a tu tirador; compra resistencias según quién haga más daño.');
@@ -335,4 +336,37 @@ function tipsFor(arch, champ, role) {
   return t;
 }
 
-module.exports = { build, archetype, ARCH_NAMES, validItem, isLegendary, isBoots, resolveRunes, resolveSpells, itemLite, shardLite, SHARD_NAMES, SHARD_ROWS, RUNES, SPELLS, ITEMS };
+// Lo que falta pagar de un objeto: su precio menos los componentes que ya están en el inventario
+function remainingCost(dd, id, inventory) {
+  const it = dd.items[String(id)]; if (!it) return 0;
+  const inv = (inventory || []).map(String); let paid = 0;
+  const walk = (x) => { for (const c of (dd.items[String(x)] || {}).from || []) { const k = inv.indexOf(String(c)); if (k >= 0) { inv.splice(k, 1); paid += (dd.items[String(c)].gold || {}).total || 0; } else walk(c); } };
+  walk(id);
+  return Math.max(0, ((it.gold || {}).total || 0) - paid);
+}
+// Espacios de una build completa: desde 2026 el tirador lleva 6 objetos + botas (misión de rol)
+// Grupos de objetos del juego: solo se puede llevar UNO de cada grupo (la tienda no deja comprar el segundo)
+const ITEM_GROUPS = [
+  [3035, 3071, 3036, 3033, 6694, 3302],              // penetración de armadura (Último Suspiro y parecidos)
+  [4630, 4010, 8010, 3137, 3302, 3135],              // penetración mágica
+  [4632, 3102, 3814],                                // escudo contra hechizos
+  [3077, 6698, 3074, 6631, 3748],                    // hidras
+  [6660, 3068, 6664],                                // quemadura
+  [3003, 3040, 3155, 6673, 3156, 2525, 3053],        // escudo de emergencia
+  [3003, 3040, 3004, 3042, 3070, 2526, 3119, 3121],  // maná acumulable
+  [3057, 3877, 2510, 3508, 6662, 3100, 3078],        // hoja encantada
+  [3139, 3140], [3803, 6657], [3157, 2420, 2421]
+];
+const clash = (a, b) => Number(a) !== Number(b) && ITEM_GROUPS.some(g => g.includes(Number(a)) && g.includes(Number(b)));
+// Quita repetidos y objetos que chocan con otro anterior de la lista (se queda el primero)
+function legal(ids) { const out = []; for (const id of ids.map(Number)) if (!out.includes(id) && !out.some(x => clash(x, id))) out.push(id); return out; }
+const slotsFor = (role) => role === 'BOTTOM' ? 7 : 6;
+// Completa la build de un tirador con el 7.º objeto que mejor le queda
+const EXTRA_ADC = { adc_crit: [3026, 3139, 6673], adc_onhit: [3026, 3085, 3139], adc_caster: [6333, 3814, 3156] };
+function fillSlots(dd, ids, role, arch) {
+  const out = legal(ids).slice(0, slotsFor(role));
+  if (role === 'BOTTOM') for (const id of EXTRA_ADC[arch] || [3026, 3157, 3135, 3102, 3089]) { if (out.length >= 7) break; if (!out.includes(id) && !out.some(x => clash(x, id)) && validItem(dd, id)) out.push(id); }
+  return out;
+}
+
+module.exports = { ITEM_GROUPS, clash, legal, remainingCost, slotsFor, fillSlots, build, archetype, ARCH_NAMES, validItem, isLegendary, isBoots, resolveRunes, resolveSpells, itemLite, shardLite, SHARD_NAMES, SHARD_ROWS, RUNES, SPELLS, ITEMS };

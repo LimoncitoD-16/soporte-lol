@@ -136,7 +136,9 @@ function idealPool(dd, games, { roles = null, metaFor = null, byKey }) {
       const m = meta[ch.id];
       return { champion: { id: ch.id, key: ch.key, name: ch.name, image: ch.image.full }, games: c.games, wr, kda: (c.k + c.a) / Math.max(1, c.d), score: score + (m && m.wr ? (m.wr - 0.5) * 0.5 : 0), meta: m || null };
     }).filter(Boolean);
-    const keep = mine.filter(c => c.games >= 2 && c.wr >= 0.45).sort((a, b) => b.score - a.score).slice(0, 3)
+    // un campeón fuera de su posición habitual necesita más partidas para recomendarse (suele ser un rol mal detectado)
+    const natural = (c) => { try { return require('./knowledge/champions').rolesOf(dd.champions[c.champion.id]).includes(role); } catch { return true; } };
+    const keep = mine.filter(c => c.games >= (natural(c) ? 2 : 5) && c.wr >= 0.45).sort((a, b) => b.score - a.score).slice(0, 3)
       .map(c => ({ ...c, source: 'tuyo', reason: `${Math.round(c.wr * 100)}% en ${c.games} partidas` + (c.meta && c.meta.wr >= 0.52 ? ' · fuerte en el meta' : '') }));
     const avoid = mine.filter(c => c.games >= 5 && c.wr < 0.45).sort((a, b) => a.wr - b.wr).slice(0, 3)
       .map(c => ({ ...c, reason: `${Math.round(c.wr * 100)}% en ${c.games} partidas` }));
@@ -146,7 +148,7 @@ function idealPool(dd, games, { roles = null, metaFor = null, byKey }) {
       const metaPicks = Object.entries(meta).filter(([id, m]) => !have.has(id) && m.g >= 8 && m.wr >= 0.5).sort((a, b) => (b[1].wr * Math.log(b[1].g)) - (a[1].wr * Math.log(a[1].g)));
       for (const [id, m] of metaPicks) {
         if (keep.length >= 3) break;
-        const ch = dd.champs[id]; if (!ch) continue;
+        const ch = dd.champions[id]; if (!ch) continue;
         const own = per[ch.key];
         keep.push({ champion: { id: ch.id, key: ch.key, name: ch.name, image: ch.image.full }, games: own ? own.games : 0, wr: own ? own.wins / own.games : null, source: 'meta', reason: `${Math.round(m.wr * 100)}% entre los mejores (${m.g} partidas)` });
       }

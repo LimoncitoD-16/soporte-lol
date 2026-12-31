@@ -3,7 +3,7 @@ const { dd, lcu, riot, S, emit, champById } = require('./core');
 
 // ------------- Estadísticas de los mejores (sin API key) -------------
 const META = require('../meta');
-META.init({ dd: () => dd.state, riot, getSettings: () => require('../store').get().settings, canRun: () => S.lcu.connected && ['None', 'Lobby', 'EndOfGame', 'WaitingForStats', 'PreEndOfGame'].includes(S.lcu.phase), onUpdate: (st) => emit('metaStatus', st) });
+META.init({ dd: () => dd.state, riot, getSettings: () => require('../store').get().settings, canRun: () => S.lcu.connected && ['None', 'Lobby', 'Matchmaking', 'EndOfGame', 'WaitingForStats', 'PreEndOfGame'].includes(S.lcu.phase), onUpdate: (st) => emit('metaStatus', st) });
 setInterval(() => { if (require('../store').get().settings.proStats !== false && S.lcu.connected && dd.state.version) META.refresh().catch(() => {}); }, 90 * 1000);
 function proBuildFor(champId, role) { const c = champById(champId); if (!c) throw new Error('Campeón no encontrado.'); const r = role || require('../knowledge/champions').rolesOf(c)[0] || 'MIDDLE'; return META.proBuild(c, r); }
 
@@ -28,7 +28,7 @@ async function autoAccept() {
 function speak(text, kind) {
   const v = require('../store').get().settings.voice || {};
   if (!v.on) return;
-  const map = { objetivo: 'objectives', hechizo: 'spells', fed: 'fed', death: 'death', reminder: 'reminders', tilt: 'reminders', accept: 'reminders' };
+  const map = { objetivo: 'objectives', fed: 'fed', death: 'death', reminder: 'reminders', tilt: 'reminders', accept: 'reminders' };
   const k = map[kind] || kind; if (v[k] === false) return;
   emit('speak', { text, voice: v.voiceName || '', rate: v.rate || 1, volume: v.volume == null ? 1 : v.volume });
 }
@@ -38,12 +38,11 @@ function voiceTick() {
   const now = Date.now(); const V = S._voice || (S._voice = { said: {}, fed: {}, dead: false });
   for (const t of S.timers) {
     const left = (t.endsAt - now) / 1000;
-    const isSpell = t.kind === 'hechizo' || /destello|flash/i.test(t.label);
-    if (!isSpell) {
+    {
       if (left <= 60 && left > 57 && !V.said[t.id + 60]) { V.said[t.id + 60] = 1; speak(t.label + ' en un minuto', 'objetivo'); }
       if (left <= 30 && left > 27 && !V.said[t.id + 30]) { V.said[t.id + 30] = 1; speak(t.label + ' en treinta segundos', 'objetivo'); }
     }
-    if (left <= 0 && left > -3 && !V.said[t.id + 0]) { V.said[t.id + 0] = 1; speak(isSpell ? t.label.replace(' · ', ' ya tiene ') : t.label + ' disponible', isSpell ? 'hechizo' : 'objetivo'); }
+    if (left <= 0 && left > -3 && !V.said[t.id + 0]) { V.said[t.id + 0] = 1; speak(t.label + ' disponible', 'objetivo'); }
   }
   const lg = S.liveGame; if (!lg) { V.dead = false; return; }
   const f = lg.fight;

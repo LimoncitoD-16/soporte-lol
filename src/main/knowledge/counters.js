@@ -15,13 +15,26 @@ const COUNTERS = {
   // Mid
   Ahri: 'Kassadin Galio Fizz', Akali: 'Galio Malzahar Lissandra', Annie: 'Xerath Kassadin Lux', AurelionSol: 'Fizz Kassadin Zed',
   Azir: 'Fizz Zed Kassadin', Cassiopeia: 'Xerath Lux Ziggs', Ekko: 'Malzahar Lissandra Galio', Fizz: 'Lissandra Galio Malzahar',
-  Kassadin: 'Talon Zed Leblanc', Katarina: 'Galio Lissandra Malzahar', Leblanc: 'Galio Malzahar Lissandra', Lux: 'Fizz Zed Kassadin',
+  Kassadin: 'Talon Zed Leblanc', Katarina: 'Galio Lissandra Malzahar', Leblanc: 'Galio Malzahar Lissandra', 
   Orianna: 'Fizz Zed Kassadin', Sylas: 'Cassiopeia Pantheon Talon', Syndra: 'Fizz Kassadin Yasuo', Talon: 'Galio Malzahar Lissandra',
-  TwistedFate: 'Fizz Zed Talon', Veigar: 'Xerath Lux Ziggs', Viktor: 'Fizz Zed Kassadin', Xerath: 'Fizz Zed Katarina',
+  TwistedFate: 'Fizz Zed Talon', Veigar: 'Xerath Lux Ziggs', Viktor: 'Fizz Zed Kassadin', 
   Yasuo: 'Malphite Renekton Pantheon Annie', Yone: 'Lissandra Malzahar Renekton', Zed: 'Malzahar Lissandra Galio', Zoe: 'Fizz Yasuo Kassadin',
   Hwei: 'Zed Fizz Katarina', Vladimir: 'Xerath Lux Cassiopeia', Anivia: 'Fizz Kassadin Zed', Qiyana: 'Galio Lissandra Malzahar',
   Naafiri: 'Galio Lissandra Malzahar', Ryze: 'Malzahar Zed Cassiopeia', Ziggs: 'Fizz Zed Kassadin',
+  Locke: 'Yasuo TwistedFate Zoe Akali Malzahar Lissandra', Akshan: 'Malphite Vex Yasuo', Aurora: 'Fizz Kassadin Yasuo', Corki: 'Fizz Zed Yasuo',
+  Diana: 'Pantheon Malzahar Kassadin', Galio: 'Cassiopeia Azir Orianna', Heimerdinger: 'Xerath Ziggs Olaf', Lissandra: 'Orianna Cassiopeia Syndra',
+  Malzahar: 'Xerath Orianna Zoe', Mel: 'Yasuo Fizz Kassadin', Neeko: 'Fizz Kassadin Yasuo', Taliyah: 'Fizz Kassadin Yasuo', Velkoz: 'Fizz Zed Yasuo',
+  Vex: 'Xerath Ziggs Cassiopeia', Zaahen: 'Vayne Poppy Quinn', Gragas: 'Mordekaiser Sylas Gwen', Rumble: 'Olaf Mordekaiser Malphite',
+  Quinn: 'Malphite Yone Irelia', Kalista: 'Caitlyn Ashe Draven', MissFortune: 'Caitlyn Draven Lucian', Nilah: 'Caitlyn Ashe Draven', Tristana: 'Caitlyn Draven Ashe',
+  Varus: 'Draven Samira Sivir', Lucian: 'Caitlyn Ashe Vayne', Xayah: 'Caitlyn Draven Ashe', Zeri: 'Caitlyn Draven Lucian', Yunara: 'Draven Caitlyn Lucian',
+  Samira: 'Poppy Ashe Caitlyn', Draven: 'Ashe Caitlyn Varus', Swain: 'Cassiopeia Vayne Olaf', Seraphine: 'Blitzcrank Pyke Leona',
+  Singed: 'Teemo Vayne Kennen', Poppy: 'Mordekaiser Darius Gwen',
   // Jungla
+  Shyvana: 'Trundle Udyr Olaf', Amumu: 'Olaf LeeSin Trundle', Fiddlesticks: 'LeeSin Shaco Nocturne', Hecarim: 'Poppy Trundle Olaf', Ivern: 'Shaco LeeSin Nocturne', Karthus: 'Nocturne LeeSin Khazix',
+  Lillia: 'LeeSin Khazix Nocturne', Nidalee: 'Rammus Warwick Udyr', Nocturne: 'Poppy JarvanIV Udyr', Nunu: 'Olaf Trundle MasterYi', Sejuani: 'Trundle Olaf Lillia',
+  Zac: 'Trundle Poppy Olaf', Vi: 'Poppy Trundle Rammus', XinZhao: 'Rammus Poppy Trundle', JarvanIV: 'Trundle Poppy Olaf', LeeSin: 'Rammus Poppy Udyr',
+  Elise: 'Rammus Udyr Warwick', RekSai: 'Rammus Poppy Trundle', Rammus: 'Lillia Gwen Morgana', Skarner: 'Olaf Trundle Lillia', Udyr: 'Lillia Trundle Kindred',
+  Warwick: 'Trundle Udyr Poppy', Trundle: 'Lillia Vayne Kindred', MonkeyKing: 'Poppy Trundle Rammus',
   MasterYi: 'Rammus Poppy JarvanIV', Graves: 'Rammus Poppy JarvanIV', Kindred: 'Rammus Poppy Elise', Shaco: 'Rammus Warwick JarvanIV',
   Evelynn: 'Rammus Warwick LeeSin', Khazix: 'Rammus Warwick JarvanIV', Rengar: 'Rammus Warwick JarvanIV', Belveth: 'Rammus Poppy JarvanIV',
   Viego: 'Rammus Poppy Elise', Kayn: 'Rammus Elise LeeSin', Briar: 'Rammus Poppy Elise',
@@ -31,8 +44,11 @@ const COUNTERS = {
   Aphelios: 'Draven Caitlyn Lucian', Smolder: 'Draven Caitlyn Samira', Sivir: 'Draven Caitlyn Lucian', Ashe: 'Draven Samira Lucian',
   // Support
   Blitzcrank: 'Morgana Alistar Braum', Thresh: 'Morgana Leona Braum', Pyke: 'Morgana Braum Leona', Nautilus: 'Morgana Braum Alistar',
-  Leona: 'Morgana Braum Zyra', Yuumi: 'Pyke Blitzcrank Leona', Soraka: 'Blitzcrank Pyke Leona', Lux: 'Pyke Blitzcrank Leona',
+  Leona: 'Morgana Braum Zyra', Yuumi: 'Pyke Blitzcrank Leona', Soraka: 'Blitzcrank Pyke Leona', Lux: 'Fizz Zed Kassadin Pyke Blitzcrank',
   Senna: 'Blitzcrank Leona Pyke', Sona: 'Blitzcrank Leona Pyke', Nami: 'Blitzcrank Leona Pyke', Lulu: 'Blitzcrank Leona Pyke',
+  Bard: 'Morgana Blitzcrank Leona', Brand: 'Pyke Blitzcrank Leona', Maokai: 'Morgana Janna Zyra', Morgana: 'Zyra Brand Xerath', Zyra: 'Pyke Blitzcrank Leona',
+  Xerath: 'Fizz Zed Katarina Pyke Blitzcrank', Alistar: 'Morgana Janna Zyra', Braum: 'Zyra Brand Karma', Rell: 'Morgana Janna Braum', Renata: 'Blitzcrank Pyke Zyra',
+  TahmKench: 'Zyra Brand Morgana', Taric: 'Zyra Brand Karma', Zilean: 'Blitzcrank Pyke Leona',
   Janna: 'Blitzcrank Leona Pyke', Karma: 'Leona Nautilus Pyke', Milio: 'Blitzcrank Leona Pyke', Rakan: 'Morgana Braum Leona'
 };
 

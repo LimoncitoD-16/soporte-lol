@@ -30,6 +30,8 @@ const S = {
   meta: { tiers: {} }
 };
 
+A.setChampLookup((k) => dd.state.byKey[String(k)]);
+
 // ------------- Meta editable -------------
 function loadMeta() {
   const f = path.join(app.getPath('userData'), 'meta.json');

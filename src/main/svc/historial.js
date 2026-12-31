@@ -143,7 +143,9 @@ function recordHistory(games) {
     const old = h[g.id];
     if (old) for (const k of ['laneOpponent', 'teamKills', 'kp', 'duel']) if (plain[k] == null && old[k] != null) plain[k] = old[k];
     if (old && (!plain.enemies || !plain.enemies.length) && old.enemies && old.enemies.length) plain.enemies = old.enemies;
-    if (old && old._detail) plain._detail = old._detail;
+    if (old && old._detail) { plain._detail = Math.max(old._detail, plain._detail || 0); if (!plain._role && old.role && (old._role || old._detail >= 2)) plain.role = old.role; }
+    if (old && old._role) plain._role = 1;
+    if (old && (!plain.allies || !plain.allies.length) && old.allies) plain.allies = old.allies;
     h[g.id] = plain;
   }
   const ids = Object.keys(h);
@@ -154,7 +156,7 @@ function recordHistory(games) {
 
 function progress() {
   const st = require('../store');
-  const all = Object.values(st.get().history || {}).concat((st.get().manualMatches || []).map(A.fromManual)).filter(g => g && !g.remake && g.queueId !== 450 && g.queueId !== 1700);
+  const all = Object.values(st.get().history || {}).concat((st.get().manualMatches || []).map(A.fromManual)).filter(A.counts);
   const week = 7 * 86400000;
   const now = Date.now();
   const weeks = [];
@@ -195,8 +197,10 @@ async function snapshotLP() {
   if (changed) { st.save(); emit('lp', lpSummary()); }
 }
 function lpSummary() {
-  if (!S.lcu.me) return null;
-  const list = ((require('../store').get().lpHistory || {})[S.lcu.me.puuid]) || [];
+  // Con LoL cerrado se muestra el registro de la última cuenta (el más reciente)
+  const H = require('../store').get().lpHistory || {};
+  const list = (S.lcu.me ? H[S.lcu.me.puuid] : Object.values(H).filter(l => l.length).sort((a, b) => b[b.length - 1].at - a[a.length - 1].at)[0]) || [];
+  if (!list.length) return null;
   const out = {};
   for (const queue of ['solo', 'flex']) {
     const q = list.filter(x => x.queue === queue && x.abs != null);
@@ -217,7 +221,7 @@ function lpSummary() {
 // ------------- Tus estadísticas por campeón y por rival -------------
 function ownGames() {
   const st = require('../store');
-  return Object.values(st.get().history || {}).concat((st.get().manualMatches || []).map(A.fromManual)).filter(g => g && !g.remake && g.queueId !== 450 && g.queueId !== 1700);
+  return Object.values(st.get().history || {}).concat((st.get().manualMatches || []).map(A.fromManual)).filter(A.counts);
 }
 function champStats() {
   const games = ownGames();

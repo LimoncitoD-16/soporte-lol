@@ -82,14 +82,17 @@ function counterBuild(dd, base, me, opp) {
     const boots = b.core.filter(x => isBootsId(x.id));
     let rest = b.core.filter(x => !isBootsId(x.id));
     const at = Math.min(2, rest.length);
-    rest = [...rest.slice(0, at), ...add.map(id => B.itemLite(dd, id)), ...rest.slice(at)];
-    const maxRest = 6 - boots.length;
+    const adds = B.legal(add);
+    // lo que se agrega contra el rival manda: sale de la build lo que choque con eso
+    rest = [...rest.slice(0, at), ...adds.map(id => B.itemLite(dd, id)), ...rest.slice(at)].filter(x => adds.includes(x.id) || !adds.some(a => B.clash(a, x.id)));
+    if (rest.length < B.slotsFor(b.role) - boots.length) { const more = B.fillSlots(dd, rest.map(x => x.id), b.role, b.archetype); rest = B.legal([...more, ...(b.situational || []).flatMap(s => s.items.map(x => x.id)), 3026, 3065]).filter(id => !isBootsId(id)).map(id => B.itemLite(dd, id)).filter(Boolean); }
+    const maxRest = B.slotsFor(b.role) - boots.length;
     rest = rest.slice(0, maxRest);
     // las botas vuelven a su lugar original (2.º objeto normalmente)
     const bi = base.core.findIndex(x => isBootsId(x.id));
     b.core = rest.slice();
     if (boots.length) b.core.splice(Math.min(bi < 0 ? 1 : bi, b.core.length), 0, boots[0]);
-    b.core = b.core.slice(0, 6);
+    b.core = b.core.slice(0, B.slotsFor(b.role));
   }
 
   // 3) Inicio: cuerpo a cuerpo contra alguien que pega de lejos → Escudo de Doran

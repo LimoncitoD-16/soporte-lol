@@ -164,6 +164,19 @@ function withAlt(b, k) {
   if (on.spells && a.spells) nb.spells = a.spells.spells;
   return nb;
 }
+// Tus resultados reales con ese campeón: qué objetos y qué parejas de objetos te dan más victorias
+async function paintBuildResults(out, b) {
+  const el = out.querySelector('.bRes'); if (!el) return;
+  let r; try { r = await call('stats:builds', { champ: b.champion.id, role: b.role }); } catch { return; }
+  if (!el.isConnected || !r || !r.games) return;
+  const head = (t) => `<div class="eyebrow">Tus partidas con ${esc(b.champion.name)}</div><h3>Con qué ganas más</h3>${t}`;
+  if (!r.items.length) { el.innerHTML = `<div class="card fade-in" style="margin-top:16px">${head(`<div class="muted small">Llevas ${r.games} partida${r.games === 1 ? '' : 's'} guardada${r.games === 1 ? '' : 's'}. Con ${r.need || 4} o más te digo qué objetos te dan más victorias.</div>`)}</div>`; return; }
+  const img = (it) => `<img class="icon sm" title="${esc(it.name)}" src="${U.itemImg(it.image)}">`;
+  const row = (icons, name, x) => `<div class="wr-row"><span class="row" style="gap:4px;flex-wrap:nowrap">${icons}</span><span class="ellipsis"><b>${esc(name)}</b></span>${wrBar(x.wr)}<span class="small" style="text-align:right"><b>${Math.round(x.wr * 100)}%</b><br><span class="muted">${x.wins}-${x.games - x.wins}</span></span></div>`;
+  el.innerHTML = `<div class="card fade-in" style="margin-top:16px">${head(`<div class="muted small" style="margin-bottom:8px">Tu promedio: ${Math.round(r.wr * 100)}% en ${r.games} partidas.${r.games < 15 ? ' Son pocas: tómalo como una pista, no como regla.' : ''} En partidas largas se alcanzan más objetos, así que los últimos pueden verse mejor de lo que son.</div>`)}
+    <div class="grid g2" style="align-items:start"><div><div class="small muted">Por objeto</div>${r.items.map(x => row(img(x.item), x.item.name, x)).join('')}</div>
+    <div><div class="small muted">Por pareja de objetos</div>${r.pairs.length ? r.pairs.map(x => row(x.items.map(img).join(''), x.items.map(i => i.name).join(' + '), x)).join('') : '<div class="muted small" style="margin-top:8px">Aún no repites pareja de objetos.</div>'}</div></div></div>`;
+}
 function buildCard(b, out, opts = {}) {
   if (!out) return;
   const v = b.verification;
@@ -201,11 +214,12 @@ function buildCard(b, out, opts = {}) {
     <div class="row small muted" style="margin:14px 0 8px">Núcleo (en orden)</div>
     <div class="items-flow">${b.core.map((it, i) => itemStep(it, i + 1) + (i < b.core.length - 1 ? '<span class="arrow">➜</span>' : '')).join('')}</div>
   </div>
+  ${b.random ? '' : '<div class="bRes"></div>'}
   ${b.situational.length || !b.random ? `<div class="card fade-in" style="margin-top:16px"><h3>${b.style ? 'Más opciones del estilo' : 'Alternativas según el matchup'}</h3>
     ${b.situational.map(s => `<div style="margin-bottom:12px"><div class="small" style="color:var(--gold-hi);margin-bottom:6px">${esc(s.why)}</div><div class="items-flow">${s.items.map(it => itemStep(it)).join('')}</div></div>`).join('') || '<div class="muted">Sin alternativas</div>'}
     ${!b.style && !b.random ? '<div class="muted small">Agrega rivales en el Draft para alternativas más precisas.</div>' : ''}
   </div>` : ''}`;
-  bindImport(out, b);
+  bindImport(out, b); paintBuildResults(out, b);
   out.querySelectorAll('[data-alt]').forEach(el => el.onclick = () => {
     const nb = withAlt(b, el.dataset.alt); st.build.data = nb; buildCard(nb, out, opts);
     const g = gameCtx(); if (g && g.champ === nb.champion.id) call('overlay:setCustom', nb).then(() => U.toast('Overlay actualizado.')).catch(() => {});

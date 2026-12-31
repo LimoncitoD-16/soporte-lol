@@ -24,7 +24,7 @@ async function pollLcu() {
     const me = await lcu.api.currentSummoner();
     const phase = await lcu.api.gameflowPhase().catch(() => 'None');
     const changed = !S.lcu.connected || S.lcu.phase !== phase;
-    if (S.lcu.connected && ['InProgress', 'Reconnect'].includes(S.lcu.phase) && ['WaitingForStats', 'PreEndOfGame', 'EndOfGame', 'Lobby', 'None'].includes(phase)) setTimeout(() => R.postGameSummary(0), 4000);
+    if (S.lcu.connected && ['InProgress', 'Reconnect'].includes(S.lcu.phase) && ['WaitingForStats', 'PreEndOfGame', 'EndOfGame', 'Lobby', 'None'].includes(phase)) { R.attachGoal(); if (S.curGame) setTimeout(() => R.processPending().catch(() => {}), 3000); else setTimeout(() => R.postGameSummary(0), 4000); }
     S.lcu = { connected: true, error: null, phase, me: { gameName: me.gameName, tagLine: me.tagLine, puuid: me.puuid, level: me.summonerLevel, iconId: me.profileIconId, summonerId: me.summonerId } };
     lcu.ensureSocket();
     if (phase === 'ChampSelect') await readChampSelect();
@@ -59,7 +59,7 @@ async function readChampSelect(session) {
   // en algunos modos los bans vienen solo en "actions"
   if (!bans.my.length && !bans.their.length && Array.isArray(s.actions)) {
     const myCells = new Set(myTeam.map(p => p.cellId));
-    for (const turn of s.actions) for (const a of turn) if (a.type === 'ban' && a.completed && a.championId) (myCells.has(a.actorCellId) ? bans.my : bans.their).push(lite(champByKey(a.championId)));
+    for (const turn of s.actions) for (const a of turn) if (a.type === 'ban' && a.completed && a.championId) { const c = lite(champByKey(a.championId)); if (c) (myCells.has(a.actorCellId) ? bans.my : bans.their).push(c); }  // sin ban: el cliente manda -1
   }
   S.lastBans = bans;
   const meCell = myTeam.find(p => p.isMe);
@@ -108,4 +108,4 @@ async function champSelectHover({ type, champ }) {
   return type === 'ban' ? c.name + ' marcado para banear. Confírmalo en LoL con "Banear".' : c.name + (a.active ? ' marcado. Confírmalo en LoL con "Fijar".' : ' declarado como tu intención de pick.');
 }
 
-module.exports = { _csBusy, onCsEvent, pollLcu, readChampSelect, champSelectHover };
+module.exports = { onCsEvent, pollLcu, readChampSelect, champSelectHover };

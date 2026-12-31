@@ -56,6 +56,7 @@ function resetGameState(why) {
   S.lane = null; S._laneFor = null; emit('lane', null);
   S.overlayPinned = null; S._obSig = null; S._obArgs = null;
   if (S.overlayBuild) { S.overlayBuild = null; emit('overlayBuild', null); }
+  R.attachGoal();
   if (S._goalFor !== 'manual' && S.goal) { S.goal = null; S._goalFor = null; emit('goals', R.goalsInfo()); }
   S._skillSig = null; S._guide = null; S._csSig = null; S._autoImported = null;
   if (had) require('../log').log('Datos de la partida anterior borrados (' + why + ')');
@@ -82,11 +83,11 @@ function myItemsFor(c, role) {
       else if (B.isLegendary(it)) { cnt[id] = (cnt[id] || 0) + 1; pos[id] = (pos[id] || 0) + i; }
     });
   }
-  const core = Object.keys(cnt).filter(id => cnt[id] >= 2 || games.length <= 3).sort((a, b) => cnt[b] - cnt[a] || pos[a] / cnt[a] - pos[b] / cnt[b]).slice(0, 5);
+  const core = Object.keys(cnt).filter(id => cnt[id] >= 2 || games.length <= 3).sort((a, b) => cnt[b] - cnt[a] || pos[a] / cnt[a] - pos[b] / cnt[b]).slice(0, B.slotsFor(role) - 1);
   if (core.length < 2) return null;
   const boot = Object.keys(boots).sort((a, b) => boots[b] - boots[a])[0];
   const wins = games.filter(g => g.win).length;
-  return { ids: boot ? [core[0], boot, ...core.slice(1)] : core, games: games.length, wins };
+  return { ids: B.legal(boot ? [core[0], boot, ...core.slice(1)] : core), games: games.length, wins };
 }
 function buildOptions(champId, role, enemyIds = [], vsId = null) {
   const c = champById(champId); if (!c) throw new Error('Campeón no encontrado: ' + champId);
@@ -107,6 +108,19 @@ function buildOptions(champId, role, enemyIds = [], vsId = null) {
     b.archetypeName = 'Tu build'; b.tips = [`Los objetos que más compras con ${c.name} en tus últimas ${mine.games} partidas (${Math.round(mine.wins / mine.games * 100)}% ganadas). Las runas y hechizos son los recomendados.`, ...(rec.tips || [])];
     push({ key: 'tuya', name: 'Tu build', sub: `Tus ${mine.games} partidas · ${Math.round(mine.wins / mine.games * 100)}% ganadas`, icon: 'user', build: b });
   }
+  // La que más victorias te da, según tus objetos y resultados
+  try {
+    const w = R.bestBuildIds(c.id, r);
+    if (w) {
+      const b = JSON.parse(JSON.stringify(rec)); const slots = builds.slotsFor(r);
+      const boots = b.core.find(x => builds.isBoots(dd.state.items[String(x.id)]));
+      const ids = builds.legal([...w.ids, ...b.core.filter(x => x !== boots).map(x => x.id)]).slice(0, boots ? slots - 1 : slots);
+      b.core = ids.map(id => builds.itemLite(dd.state, id)).filter(Boolean); if (boots) b.core.splice(1, 0, boots);
+      b.archetypeName = 'La que más ganas';
+      b.tips = [`Con ${w.pair.items.map(x => x.name).join(' + ')} ganaste ${w.pair.wins} de ${w.pair.games} partidas; tu promedio con ${c.name} es ${Math.round(w.wr * 100)}%.` + (w.pair.games < 5 ? ' Son pocas partidas: tómalo como una pista.' : ''), ...(rec.tips || [])];
+      push({ key: 'ganadora', name: 'La que más ganas', sub: `${w.pair.wins} de ${w.pair.games} con ${w.pair.items.map(x => x.name).join(' + ')}`, icon: 'star', build: b });
+    }
+  } catch (e) { require('../log').log('Build por resultados:', e.message); }
   // Lo que usan los mejores
   try {
     const st = require('../store').get().settings;
@@ -114,7 +128,7 @@ function buildOptions(champId, role, enemyIds = [], vsId = null) {
   } catch { /* sin datos de los mejores */ }
   // Estilos que mejor le quedan
   for (const k of styles.suggestedStyles(c, r)) {
-    if (out.length >= 5) break;
+    if (out.length >= 6) break;
     try { const b = styles.styleBuild(dd.state, c, r, k); if (b.fit && b.fit.level === 'bajo') continue; push({ key: 'estilo:' + k, name: b.archetypeName.replace(/^Full /, ''), sub: 'Estilo ' + (b.fit && b.fit.level === 'alto' ? '· le queda muy bien' : '· alternativa'), icon: 'build', build: b }); } catch { /* estilo no disponible */ }
   }
   // Siempre al menos 3

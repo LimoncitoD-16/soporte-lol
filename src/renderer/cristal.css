@@ -58,10 +58,17 @@ body.scrolled .bd-dim { opacity: 1; }
 .phero { max-width: 1320px; min-height: 330px; margin: 0 auto 26px; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 28px; padding: 46px 0 6px; isolation: auto; }
 .phero.tall { min-height: 470px; }
 .phero::before, .phero::after { display: none; }
+/* Portada compacta: todas las páginas menos Inicio. Título en una franja para que el contenido se vea sin bajar */
+.phero.compact { min-height: 0; padding: 26px 0 4px; margin-bottom: 18px; align-items: center; }
+.phero.compact .ph-title { font-size: clamp(38px, 4.4vw, 60px); }
+.phero.compact .ph-sub { margin-top: 8px; font-size: 14px; max-width: 640px; }
+.phero.compact .ph-actions { margin-top: 12px; }
+.phero.compact .ph-glass { flex-direction: row; width: auto; align-self: center; }
+.phero.compact .ph-glass .gcard { width: 214px; padding: 12px 14px; }
 .ph-art, .ph-shade { display: none; }
 .ph-body { padding: 0; max-width: none; min-height: 0; justify-content: flex-end; }
 .phero.tall .ph-body { max-width: none; justify-content: flex-end; padding-bottom: 0; }
-.ph-eyebrow { color: rgba(255, 255, 255, 0.82); letter-spacing: 0.32em; font-size: 11.5px; margin-bottom: 4px; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7); }
+.ph-eyebrow { color: rgba(255, 255, 255, 0.82); letter-spacing: 0.32em; font-size: 11.5px; margin-bottom: 14px; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7); }
 .ph-eyebrow::before { background: var(--gold-2); box-shadow: 0 0 10px var(--gold-2); }
 .ph-title { font-family: var(--font-huge); font-weight: 400; text-transform: uppercase; color: #fff; font-size: clamp(54px, 6.4vw, 92px); line-height: 0.95; letter-spacing: 0.005em; text-shadow: 0 6px 40px rgba(0, 0, 0, 0.55); animation: titleIn 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; overflow-wrap: anywhere; }
 .phero.tall .ph-title, .ph-title.huge { font-size: clamp(96px, 13.5vw, 200px); line-height: 0.84; letter-spacing: -0.005em; }
@@ -157,3 +164,18 @@ body.perf .view { transition: none; transform: none; }
   .ph-glass { width: 100%; flex-direction: row; flex-wrap: wrap; } .ph-glass .gcard { flex: 1 1 240px; }
 }
 @media (prefers-reduced-motion: reduce) { .ph-title, .ph-sub, .ph-actions, .gcard { animation: none; } .bd-img { transition: opacity 0.3s; transform: none; } }
+
+/* Filtro de Ajustes: cápsula de vidrio en vez de la franja negra */
+.aj-filter { top: 8px; width: fit-content; padding: 6px; margin-bottom: 10px; border-radius: 999px; background: rgba(16, 20, 30, 0.72); border: 1px solid var(--glass-line); backdrop-filter: blur(14px); }
+body.perf .aj-filter { backdrop-filter: none; background: rgba(14, 18, 27, 0.96); }
+
+/* Progreso: resumen semanal, duplas y builds por resultados */
+.wk { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.wk .stat > small { display: block; } .wk .stat b small { display: inline; font-size: 12px; }
+.wk-next { display: flex; gap: 12px; align-items: center; margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: rgba(200, 170, 110, 0.1); border: 1px solid rgba(200, 170, 110, 0.28); }
+.wr-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 90px 46px; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.wr-row:first-child { border-top: 0; }
+.wr-bar { height: 6px; border-radius: 9px; background: rgba(255, 255, 255, 0.1); overflow: hidden; } .wr-bar i { display: block; height: 100%; border-radius: 9px; background: var(--win); } .wr-bar.low i { background: var(--loss); } .wr-bar.mid i { background: var(--gold); }
+.duo-p { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px 4px 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); font-size: 12px; }
+.pg-note { display: flex; gap: 10px; align-items: center; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 181, 71, 0.09); border: 1px solid rgba(255, 181, 71, 0.3); }
+@media (max-width: 1100px) { .phero.compact .ph-glass .gcard:nth-child(3) { display: none; } .wk { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

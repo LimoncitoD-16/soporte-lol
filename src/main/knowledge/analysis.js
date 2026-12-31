@@ -47,8 +47,45 @@ function lcuRole(me, g) {
   return lane;
 }
 
-// Partida del cliente local (formato del historial del cliente)
-function fromLcu(g, puuid) {
+// Reparte los 5 roles de un equipo sin repetir: prueba cada combinación y se queda con la que mejor encaja
+// (castigo, súbditos, carril que reporta el cliente y roles habituales del campeón).
+let champLookup = () => null;
+function setChampLookup(fn) { champLookup = fn; }
+const ALL_ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+function teamRoles(g, teamId) {
+  const C = require('./champions');
+  const team = (g.participants || []).filter(p => p.teamId === teamId && p.stats);
+  if (team.length !== 5) return null;
+  const min = Math.max(1, (g.gameDuration || 1) / 60);
+  const info = team.map(p => { const s = p.stats; const c = champLookup(p.championId); return { pid: p.participantId, smite: p.spell1Id === 11 || p.spell2Id === 11, jg: (s.neutralMinionsKilled || 0) / min, cs: (s.totalMinionsKilled || 0) / min, vis: (s.visionScore || 0) / min, lane: ROLE_FROM_LCU[(p.timeline || {}).lane] || '', tr: (p.timeline || {}).role || '', roles: c ? C.rolesOf(c) : [] }; });
+  const lowest = info.filter(x => !x.smite).sort((a, b) => a.cs - b.cs)[0];
+  const fit = (x, r) => {
+    let v = 0;
+    if (r === 'JUNGLE') v += x.smite ? 12 : x.jg > 2.5 ? 5 : -8; else if (x.smite) v -= 10;
+    const i = x.roles.indexOf(r); v += i < 0 ? -1.5 : 3 - Math.min(i, 2) * 0.5;
+    if (r === 'UTILITY') { v += x === lowest ? 4 : 0; v += x.cs < 2.5 ? 3 : x.cs > 4.5 ? -6 : 0; v += Math.min(1.5, x.vis * 0.6); if (x.tr === 'DUO_SUPPORT') v += 1; }
+    else if (r !== 'JUNGLE' && x.cs < 2.5) v -= 2;
+    if (x.lane === r) v += 2.5; else if (x.lane === 'BOTTOM' && r === 'UTILITY') v += 1.5;
+    return v;
+  };
+  let best = null; let bs = -1e9;
+  const go = (i, used, acc, sc) => { if (i === 5) { if (sc > bs) { bs = sc; best = acc.slice(); } return; } for (const r of ALL_ROLES) if (!used.has(r)) { used.add(r); acc.push(r); go(i + 1, used, acc, sc + fit(info[i], r)); acc.pop(); used.delete(r); } };
+  go(0, new Set(), [], 0);
+  return Object.fromEntries(info.map((x, i) => [x.pid, best[i]]));
+}
+// Rol de cada participante de una partida completa (o null si la partida viene resumida)
+function gameRoles(g) {
+  const out = {}; for (const t of [...new Set((g.participants || []).map(p => p.teamId))]) Object.assign(out, teamRoles(g, t) || {});
+  return Object.keys(out).length ? out : null;
+}
+// Colas que sí cuentan para tus estadísticas: partidas contra personas en la Grieta del Invocador.
+// Fuera: práctica (3140), personalizadas (0), bots, ARAM, Arena y modos temporales.
+const RIFT_QUEUES = new Set([400, 420, 430, 440, 480, 490, 700]);
+function counts(g) { return !!g && !g.remake && (g.source === 'manual' || RIFT_QUEUES.has(Number(g.queueId))); }
+
+// Partida del cliente local (formato del historial del cliente).
+// hint (opcional): lo que la app vio EN la partida { role, opp } — es más confiable que adivinarlo después.
+function fromLcu(g, puuid, hint = null) {
   if (!g || !g.participants) return null;
   const idt = (g.participantIdentities || []).find(i => i.player && i.player.puuid === puuid);
   const me = idt ? g.participants.find(p => p.participantId === idt.participantId) : g.participants[0];
@@ -56,14 +93,17 @@ function fromLcu(g, puuid) {
   const s = me.stats;
   const mates = g.participants.filter(p => p.teamId === me.teamId);
   const teamKills = mates.length > 1 ? mates.reduce((a, p) => a + (p.stats ? p.stats.kills : 0), 0) : null;
-  const lane = lcuRole(me, g);
+  const roles = gameRoles(g);
+  const lane = (hint && hint.role) || (roles && roles[me.participantId]) || lcuRole(me, g);
   const enemies = g.participants.filter(p => p.teamId !== me.teamId).map(p => String(p.championId));
   // Rival de línea: el enemigo con tu mismo rol (calculado igual que el tuyo); si hay empate, el de tu misma línea
   let opp = null;
-  if (g.participants.length > 2 && lane) {
-    const cands = g.participants.filter(p => p.teamId !== me.teamId && p.stats && lcuRole(p, g) === lane);
-    opp = cands.length === 1 ? cands[0] : cands.find(p => p.timeline && me.timeline && p.timeline.lane === me.timeline.lane) || null;
-  }
+  const foes = g.participants.filter(p => p.teamId !== me.teamId && p.stats);
+  if (hint && hint.opp) opp = foes.find(p => String(p.championId) === String(hint.opp)) || null;
+  if (!opp && roles && lane) opp = foes.find(p => roles[p.participantId] === lane) || null;
+  // Con quién jugaste (para el análisis de duplas)
+  const who = new Map((g.participantIdentities || []).map(i => [i.participantId, i.player || {}]));
+  const allies = mates.filter(p => p !== me).map(p => { const w = who.get(p.participantId) || {}; return { id: w.puuid || '', name: w.gameName || w.summonerName || '', champ: String(p.championId), role: (roles && roles[p.participantId]) || '' }; });
   return {
     id: String(g.gameId), source: 'cliente', queueId: g.queueId, queue: QUEUES[g.queueId] || ('Cola ' + g.queueId),
     creation: g.gameCreation, duration: g.gameDuration, win: !!s.win, remake: g.gameDuration < 300,
@@ -72,7 +112,7 @@ function fromLcu(g, puuid) {
     vision: s.visionScore || 0, damage: s.totalDamageDealtToChampions || 0, gold: s.goldEarned || 0, teamKills,
     kp: teamKills ? (s.kills + s.assists) / teamKills : null,
     items: [s.item0, s.item1, s.item2, s.item3, s.item4, s.item5, s.item6].filter(Boolean),
-    enemies, laneOpponent: opp ? String(opp.championId) : null
+    enemies, allies, laneOpponent: opp ? String(opp.championId) : null
   };
 }
 
@@ -224,4 +264,4 @@ function parsePasted(text) {
   return out;
 }
 
-module.exports = { fromRiot, fromLcu, fromManual, feedback, aggregate, poolFrom, parsePasted, metrics, lcuRole, QUEUES, ROLE_NAMES, BENCH };
+module.exports = { ALL_ROLES, setChampLookup, gameRoles, counts, RIFT_QUEUES, fromRiot, fromLcu, fromManual, feedback, aggregate, poolFrom, parsePasted, metrics, lcuRole, QUEUES, ROLE_NAMES, BENCH };

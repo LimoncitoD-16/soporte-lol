@@ -108,7 +108,8 @@ function fit(champ, styleKey) {
 }
 
 function pickItems(dd, st, champ, n = 5, key = '') {
-  const dmg = C.damageType(champ);
+  // si el estilo es de un solo tipo de daño, manda el estilo (un "Full AP" es AP aunque el campeón sea físico)
+  const dmg = st.wants === 'AP' || st.wants === 'AD' ? st.wants : C.damageType(champ);
   const pref = (dmg === 'AP' && st.apItems) ? st.apItems : st.items;
   const out = [];
   const names = new Set();

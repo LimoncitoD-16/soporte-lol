@@ -17,7 +17,7 @@ async function init() {
   window.lol.on('overlayBuild', (b) => { O.build = b; render(); });
   window.lol.on('timers', (t) => { O.timers = t; render(); });
   window.lol.on('quickNote', (q) => { O.note = q; const n = $('#ovNote'); if (n && document.activeElement !== n) n.value = q; });
-  window.lol.on('settings', (s) => { O.settings = s; renderHead(); applyLayout(); });
+  window.lol.on('settings', (s) => { O.settings = s; renderHead(); applyLayout(); render(); });
   window.lol.on('overlayLayout', (l) => { if (O.settings) O.settings.overlayLayout = l; applyLayout(); });
   window.lol.on('perf', (on) => document.body.classList.toggle('perf', !!on));
   window.lol.on('overlayState', (o) => { O.overlay = o; renderHead(); });
@@ -53,6 +53,7 @@ function applyLayout() {
   document.body.classList.toggle('mini', !!lay.mini);
   $('#ovMini').classList.toggle('on', !!lay.mini);
   $('#ovMini').title = lay.mini ? 'Volver al panel completo' : 'Modo mini';
+  fitMini();
 }
 function renderHead() {
   const ct = O.overlay.clickThrough;

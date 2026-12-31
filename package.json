@@ -1,13 +1,14 @@
 {
   "name": "soporte-lol",
   "productName": "Soporte LoL",
-  "version": "1.9.14",
+  "version": "2.0.0",
   "description": "Asistente y overlay para League of Legends",
   "main": "src/main/main.js",
   "author": "César Sánchez",
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
+    "test": "node tests/unidad.js && node tests/simulacion.js",
     "icons": "node build/make-icons.js",
     "dist": "electron-builder --win dir --x64 && bash build/make-portable.sh"
   },
@@ -30,7 +31,9 @@
       "src/**/*",
       "assets/**/*",
       "package.json",
-      "!src/**/*.map"
+      "!src/**/*.map",
+      "!node_modules/@koromix/koffi-!(win32-x64)/**",
+      "!node_modules/koffi/{doc,src,vendor}/**"
     ],
     "asar": true,
     "afterPack": "./build/after-pack.mjs",
@@ -54,7 +57,9 @@
     ],
     "npmRebuild": false,
     "asarUnpack": [
-      "node_modules/uiohook-napi/**"
+      "node_modules/uiohook-napi/**",
+      "node_modules/koffi/**",
+      "node_modules/@koromix/**"
     ]
   },
   "dependencies": {

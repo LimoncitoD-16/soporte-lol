@@ -65,8 +65,22 @@ En **pantalla completa** exclusiva, Windows dibuja el juego encima de todo y nin
 
 ## 4. Funciones
 
-**Pestañas (v1.9):** Inicio · Draft · Campeones (Builds y runas, Randomizer, Guías y Notas) · Progreso · Jugadores · Ajustes. Ya no hay pestaña "En partida": durante el juego todo está en el overlay, y en la app aparece arriba de *Jugadores* como **Tu partida actual** (los 10 jugadores, tu rival de línea, peleas, timers y Flash).
+**Pestañas (v1.9):** Inicio · Draft · Campeones (Builds y runas, Randomizer, Guías y Notas) · Progreso · Jugadores · Ajustes. Ya no hay pestaña "En partida": durante el juego todo está en el overlay, y en la app aparece arriba de *Jugadores* como **Tu partida actual** (los 10 jugadores, tu rival de línea, peleas y timers).
 
+- **Versión 2.0.0:**
+  - *Draft:* ya no se congela cuando alguien no banea a nadie.
+  - *Ninguna partida se pierde:* cada partida se anota al cargar y se guarda al terminar aunque busques otra enseguida o cierres la app. Las que faltaban se recuperan solas del cliente si todavía las tiene.
+  - *Objetivo por partida:* el resultado ya queda registrado en tu racha.
+  - *Rol y rival correctos:* se toman de la partida en vivo o se calculan con los 10 jugadores. Las partidas de práctica, personalizadas y ARAM ya no cuentan en tus estadísticas.
+  - *Builds comprables:* nunca junta dos objetos del mismo grupo (por ejemplo Recuerdos de Lord Dominik y Recordatorio Mortal). En ADC son 6 objetos más las botas. Nueva opción *La que más ganas* y tarjeta *Con qué ganas más*, con tus propios resultados.
+  - *Lo que usan los mejores:* junta hasta 600 jugadores, sigue donde se quedó y también avanza mientras buscas partida.
+  - *Pantalla de carga:* los recuadros quedan encima del nombre del aspecto, sin tapar runas ni hechizos; solo se ven con LoL al frente, y el historial de tu rival llega primero.
+  - *Modo mini nuevo:* nombre del siguiente objeto y cuánto oro falta, tu objetivo, tu rival y el siguiente timer. Los avisos salen debajo.
+  - *Timers de primera aparición:* dragón 5:00, larvas 8:00, heraldo 15:00 y Barón 20:00, y el Dragón Ancestral después del 4.º dragón de un equipo.
+  - *Progreso:* resumen semanal, tus duplas y campeones aliados con los que más ganas. Al perder contra un rival, el resumen sugiere una nota que puedes editar y guardar.
+  - *Más espacio:* portada grande solo en Inicio; *Mis campeones* se llena con los que más juegas si no marcaste ninguno.
+  - *Seguridad:* respaldo diario de tus datos (los últimos 7), comprobación de cada actualización descargada y botón *Copiar diagnóstico* en *Ajustes → Sistema*.
+  - *Se quitaron* los timers de hechizos rivales, el aviso de objeto completado del rival y el de nivel 6, para cuidar tu cuenta (ver *Reglas de Riot*). También Atakhan, que ya no existe en el juego.
 - **Gráficas sin estirar (v1.9.14):** las gráficas de Progreso (tu progreso, LP y el resumen de partida) se dibujan al tamaño real de la ventana, sin texto ni puntos deformados.
 - **Historial por rival (v1.9.13):** en Progreso ves contra qué campeones ganas y pierdes, cómo te fue en la línea (oro a los 15 min y muertes entre ustedes) y con qué campeón jugaste cada vez. La app completa sola tus partidas guardadas en segundo plano (nunca durante una partida). En la pantalla de carga, la tarjeta de tu rival dice cómo vas contra él.
 - **Resumen contra tu rival (v1.9.13):** al terminar la partida, además del resumen general, ves tu línea contra tu rival: diferencia de oro y súbditos a los 10 y 15 min, quién mató a quién, y KDA, súbditos, daño y oro de los dos.
@@ -94,7 +108,7 @@ En **pantalla completa** exclusiva, Windows dibuja el juego encima de todo y nin
 - **Ajustes por secciones (v1.9):** Atajos y overlay · Partida · Coach · Cuenta · Sistema, con filtro arriba.
 - **Draft:** arriba te dice qué hacer en ese momento ("¡Es tu turno! Banea a…" / "Elige a…") con un botón para marcarlo en el cliente; tú solo confirmas en LoL. Los bans traen prioridad (alta, media, opcional) y la razón en una línea: si le gana a tu campeón, si ya perdiste contra él o si es un ban popular de tu rol. Los picks dicen si ganas, empatas o pierdes la línea contra tu rival, con ✓ ventajas y ✕ riesgos, y puedes filtrar por Mis campeones o Counters. También avisa lo que le falta a tu equipo (daño mágico, tanque, iniciación). Durante la selección se abre solo y el overlay muestra el ban y el pick sugeridos.
 - **Builds y runas:** por campeón y rol, con runas, hechizos, inicio, orden de compra y alternativas según el rival. Cada ítem, runa y hechizo se comprueba contra Data Dragon (CDN oficial de Riot) del parche vigente; si algo ya no existe, se cambia por un equivalente que sí existe y la app te lo indica.
-- **Tu partida actual (en Jugadores):** timers de Dragón, Barón, Heraldo, etc. (Dragón, Barón e Inhibidor se inician solos con los eventos de la partida), timers de Flash rival, checklist por rol y notas guardables (en *Campeones → Notas*). Sonido opcional.
+- **Tu partida actual (en Jugadores):** timers de Dragón, Barón, Heraldo, etc. (se cuentan solos con los eventos de la partida), checklist por rol y notas guardables (en *Campeones → Notas*). Sonido opcional.
 - **Progreso:** con el cliente abierto, tu rango, maestrías e historial con retroalimentación por partida (KDA, CS/min, visión, participación, daño, muertes, duración, resultado y consejos). Sin cliente, puedes registrar partidas a mano o pegar texto del historial.
 - **Jugadores:** busca a cualquier jugador por Riot ID (`nombre#tag`) y ve su rango SoloQ/Flex, nivel, maestrías, últimas 10 partidas y sus fortalezas y debilidades. **Partida en vivo** muestra los dos equipos con campeones y baneos; toca a cualquiera para ver su perfil.
 - **Builds por estilo:** en *Builds y runas* elige "¿Cómo te lo quieres llevar?": Full Letalidad, Crítico, Velocidad de ataque, Poder de habilidad, Vida/Tanque, Resistencias, Luchador, Aceleración, Robo de vida, Velocidad de movimiento o Encantador. Todos los objetos empujan en la misma dirección (nunca mezcla daño físico y mágico), las runas acompañan al estilo y la app te dice si el estilo encaja alto, medio o bajo con ese campeón.
@@ -112,15 +126,14 @@ En **pantalla completa** exclusiva, Windows dibuja el juego encima de todo y nin
 - **Peleas en equipo:** durante la partida (en *Jugadores → Tu partida actual* y en el overlay) te dice a quién darle prioridad según tu campeón (asesino, tirador, mago, tanque, support o luchador), a quién proteger si eres tanque o support, y quién va fed según el marcador (asesinatos, muertes, nivel y oro en ítems). También sugiere qué comprar contra el rival que va fed (por ejemplo Zhonya contra un Zed fed si eres mago, o antisanación contra un Vladimir fed). Se actualiza solo cuando cambia el marcador.
 - **Diseño "Atlas Hextech" (v1.6):** cada página tiene una portada grande con el arte del campeón (tu main, el campeón de la build, tu campeón en partida…), el fondo toma los colores de ese arte, tipografías Cinzel y Manrope incluidas en la app (licencia OFL), navegación tipo cliente con subrayado dorado y tarjetas de tus campeones con su arte de pantalla de carga. El overlay no cambió.
 - **Overlay nuevo (v1.7):** cambia solo según el momento: en la selección muestra el ban/pick sugerido y tu campeón; en la pantalla de carga, los jugadores; en partida, prioridad, tu build, habilidad y timers; si mueres, la cuenta para reaparecer y qué comprar al revivir. Arriba siempre ves el minuto y el siguiente objetivo (por ejemplo "Dragón 1:29"). La build marca con ✓ lo que ya compraste, resalta el siguiente ítem y te dice cuánto oro te falta; si un rival va fed, te sugiere comprar antes el ítem que lo contrarresta. Cada sección se pliega tocando su título (la app lo recuerda) y el botón ▭ activa el **modo mini**, una sola franja. Si prefieres el de antes: *Ajustes → Overlay → Estilo: Clásico*.
-- **Lo que usan los mejores (sin API key):** la app usa el propio cliente de LoL para ver la clasificación de Retador, Gran Maestro y Maestro de tu región y el historial de esos jugadores. Poco a poco y en segundo plano (nunca en selección ni en partida) junta sus partidas clasificatorias (desde v1.9: hasta 300 jugadores y 60 partidas de cada uno, cada 12 horas solo suma lo nuevo; las del parche anterior también cuentan, a la mitad) y calcula qué runas, ítems y hechizos usan más por campeón y posición, con su % de victorias. En *Builds* aparece la tarjeta "Lo que usan los mejores" con un botón para usar esa build e importarla, y el Draft sube a los campeones que más juegan y ganan los mejores. Se puede apagar en Ajustes.
+- **Lo que usan los mejores (sin API key):** la app usa el propio cliente de LoL para ver la clasificación de Retador, Gran Maestro y Maestro de tu región y el historial de esos jugadores. Poco a poco y en segundo plano (nunca en selección ni en partida) junta sus partidas clasificatorias (desde v1.9: hasta 600 jugadores y 60 partidas de cada uno, cada 12 horas solo suma lo nuevo; las del parche anterior también cuentan, a la mitad) y calcula qué runas, ítems y hechizos usan más por campeón y posición, con su % de victorias. En *Builds* aparece la tarjeta "Lo que usan los mejores" con un botón para usar esa build e importarla, y el Draft sube a los campeones que más juegan y ganan los mejores. Se puede apagar en Ajustes.
 - **Aceptar partida automáticamente:** acepta la cola después de unos segundos si no la aceptaste o rechazaste tú (Ajustes).
 - **Análisis después de la partida:** tu oro, súbditos y nivel al minuto 10 y 15 contra tu rival de línea, la gráfica de oro de tu equipo minuto a minuto y en qué momento se perdió o se ganó la ventaja.
 - **Registro de LP:** en *Progreso*, cuánto LP ganaste hoy y en la semana, tu racha, gráfica y el LP de tus últimas partidas (Solo/Dúo y Flex).
-- **Avisos por voz (apagados por defecto):** "Dragón en treinta segundos", "Zed ya tiene Destello", "Zed va fed, considera comprar Zhonya", "Al revivir compra…" y, si quieres, los recordatorios. Usa las voces de Windows; puedes elegir la voz y la velocidad en Ajustes.
+- **Avisos por voz (apagados por defecto):** "Dragón en treinta segundos", "Zed va fed, considera comprar Zhonya", "Al revivir compra…" y, si quieres, los recordatorios. Usa las voces de Windows; puedes elegir la voz y la velocidad en Ajustes.
 - **Aviso de racha mala:** si pierdes varias seguidas (3 por defecto), te sugiere un descanso. Se puede apagar o silenciar por el día.
 - **Mis campeones:** marca tus campeones por rol con ★. Salen primero al elegir campeón, el draft les da prioridad (y nunca te sugiere banearlos) y aparecen en Inicio para abrir su build con un clic.
 - **Tus estadísticas por campeón y por rival:** en *Progreso*, tu récord con cada campeón (victorias, KDA, CS/min), contra qué rivales de línea te va mejor o peor y qué campeones rivales te ganan más (buenos para banear). En cada build ves tu récord con ese campeón.
-- **Ítems completados del rival:** en partida, el overlay avisa cuando un rival termina un objeto completo (por ejemplo "Zed completó Filo de la Noche, 2.º objeto"). Es la misma información que ves en el marcador.
 - **Recordatorios como sugerencias:** los avisos del overlay están redactados como sugerencias ("podrías…"), no como órdenes, y cada uno se puede apagar.
 - **Actualización constante:** consulta el parche más reciente en cada arranque y cada 6 horas. Los campeones nuevos se clasifican solos con sus etiquetas oficiales.
 
@@ -153,8 +166,7 @@ Usa el id de Data Dragon (Wukong = `MonkeyKing`). Guarda y pulsa **Recargar meta
 ## 7. Reglas de Riot
 
 - La app usa solo APIs oficiales: el cliente local (LCU), la Live Client Data API (`127.0.0.1:2999`) y Data Dragon. No lee ni modifica la memoria del juego.
-- No incluye timers de definitivas rivales (Riot los prohíbe).
-- Los timers de hechizos rivales son manuales.
+- No incluye timers de definitivas ni de hechizos de invocador rivales, ni avisos de "pico de poder" del rival: las reglas para apps de terceros no los permiten.
 
 *Soporte LoL no está respaldado por Riot Games y no refleja las opiniones de Riot Games ni de nadie involucrado oficialmente en producir o administrar las propiedades de Riot Games. Riot Games y todas las propiedades asociadas son marcas comerciales o registradas de Riot Games, Inc.*
 
@@ -165,16 +177,17 @@ Usa el id de Data Dragon (Wukong = `MonkeyKing`). Guarda y pulsa **Recargar meta
 Requisitos: Node.js 20 o más reciente. Para el .exe de un solo archivo también se necesita Go 1.22+ (compila el lanzador de `build/launcher/`).
 
 ```bash
-cd app
 npm install
+node node_modules/electron/install.js   # solo si Electron no se descargó solo
 npm start          # abre la app en modo desarrollo
-npm run dist       # genera dist/win-unpacked/ y dist/SoporteLoL-1.8.1-portable.exe
+npm test           # pruebas rápidas y una partida completa contra un cliente de LoL simulado
+npm run dist       # genera dist/win-unpacked/ y dist/SoporteLoL-x.y.z-portable.exe
 ```
 
 Estructura:
 
 ```
-app/
+soporte-lol/
   src/main/          proceso principal (ventanas, overlay, bandeja, atajos)
     ddragon.js       datos del parche (Data Dragon, con copia local)
     lcu.js           conexión con el cliente de LoL (sin key)
@@ -184,7 +197,11 @@ app/
     knowledge/       draft, builds, análisis de partidas y datos de campeones
   src/renderer/      interfaz (index.html, overlay.html, estilos y scripts)
   assets/            icono (SVG, PNG, ICO)
+  tests/             pruebas y cliente de LoL simulado
   build/             iconos, hook que pone el icono al .exe y lanzador portable (Go)
 ```
 
 Para agregar campeones o roles a mano, edita `src/main/knowledge/champions.js`. No es obligatorio: los campeones nuevos se detectan solos.
+
+
+**Pruebas:** `npm test` abre la app de verdad contra un cliente de LoL simulado y recorre selección, pantalla de carga, partida, fin y resumen. Necesita `openssl` (viene con Git para Windows) y que LoL esté cerrado, porque usa el mismo puerto que la partida en vivo. No toca tus datos.

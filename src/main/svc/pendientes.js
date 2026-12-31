@@ -62,7 +62,7 @@ async function finish(p, g) {
   let goal = null;
   if (p.goal && !norm.remake) {
     goal = coach.evaluate(p.goal, norm);
-    if (goal) { const gh = store.get().goalHist || (store.get().goalHist = []); if (!gh.some(x => String(x.gameId) === norm.id)) gh.push(goal); if (gh.length > 120) gh.splice(0, gh.length - 120); goal.summary = coach.goalSummary(gh); }
+    if (goal) { const gh = store.get().goalHist || (store.get().goalHist = []); if (!gh.some(x => String(x.gameId) === norm.id)) gh.push(goal); if (gh.length > 120) gh.splice(0, gh.length - 120); goal = { ...goal, summary: coach.goalSummary(gh) }; }
   }
   delete box()[p.id]; S._idealPool = null; S._poolCache = null; store.save();
   L.log('Partida guardada:', norm.id, champByKey(norm.championId) ? champByKey(norm.championId).name : '', norm.role || 'sin rol', norm.win ? 'victoria' : 'derrota', goal ? (goal.ok ? 'objetivo cumplido' : 'objetivo no cumplido') : '');

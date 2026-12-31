@@ -79,7 +79,7 @@ const wrBar = (wr) => `<div class="wr-bar ${wrCls(wr)}"><i style="width:${Math.r
 function paintWeekly() {
   const box = $('#weekBox'); const w = st.weekly; if (!box || !w) return;
   if (!w.games) { box.innerHTML = ''; return; }
-  const diff = (a, b, f) => b == null ? '' : `<small class="${a >= b ? 'up' : 'down'}">${a >= b ? '▲' : '▼'} semana anterior: ${f(b)}</small>`;
+  const diff = (a, b, f) => b == null || a === b ? '' : `<small class="${a >= b ? 'up' : 'down'}">${a >= b ? '▲' : '▼'} semana anterior: ${f(b)}</small>`;
   const pc = (x) => Math.round(x * 100) + '%'; const sg = (n) => (n > 0 ? '+' : '') + n;
   const lp = Object.entries(w.lp || {}); const lpTxt = lp.length ? lp.map(([q, n]) => `${sg(n)} <small class="muted">${q === 'solo' ? 'SoloQ' : 'Flex'}</small>`).join(' · ') : '—';
   box.innerHTML = `<div class="card fade-in" style="margin-bottom:16px"><div class="row between"><div><div class="eyebrow">${esc(w.label)}</div><h3 style="margin:0">Tu resumen semanal</h3></div><span class="muted small">${w.games} partida${w.games === 1 ? '' : 's'} · ${Math.floor(w.minutes / 60)} h ${w.minutes % 60} min jugados${w.goals ? ` · objetivos ${w.goals.done}/${w.goals.total}` : ''}</span></div>
@@ -249,7 +249,7 @@ function sayIt({ text, voice, rate, volume }) {
 function duelHtml(t) {
   const d = t && t.duel; const o = t && t.opp; if (!d || !o) return '';
   const v = LANE_TXT[d.verdict];
-  const cmp = (label, a, b, good) => `<div class="stat"><span>${label}</span><b>${a} <small class="muted">vs</small> ${b}</b>${good == null ? '' : `<small class="${good ? 'up' : 'down'}">${good ? 'mejor que él' : 'peor que él'}</small>`}</div>`;
+  const cmp = (label, a, b, good) => `<div class="stat"><span>${label}</span><b>${a} <small class="muted">vs</small> ${b}</b>${good == null ? '' : !good ? '<small class="muted">iguales</small>' : `<small class="${good > 0 ? 'up' : 'down'}">${good > 0 ? 'mejor que él' : 'peor que él'}</small>`}</div>`;
   const n = (x) => x.toLocaleString('es-MX');
   const tips = [];
   if (d.csd10 != null && d.csd10 <= -10) tips.push(`A los 10 min ibas ${Math.abs(d.csd10)} súbditos abajo: prioriza farmear tranquilo contra ${esc(o.name)}.`);
@@ -259,7 +259,7 @@ function duelHtml(t) {
   const r = d.record;
   return `<div class="tl duel" style="margin-bottom:12px"><div class="row between"><b>Tu línea contra ${esc(o.name)}</b><span class="tag ${v[1]}">${v[0]}</span></div>
     <div class="row small" style="gap:14px;margin:8px 0">${d.gd10 != null ? `<span>Min 10: <b>${d.gd10 >= 0 ? '+' : ''}${d.gd10}</b> oro · <b>${d.csd10 >= 0 ? '+' : ''}${d.csd10}</b> súbditos</span>` : ''}${d.gd15 != null ? `<span>Min 15: <b>${d.gd15 >= 0 ? '+' : ''}${d.gd15}</b> oro · <b>${d.csd15 >= 0 ? '+' : ''}${d.csd15}</b> súbditos</span>` : ''}<span>Entre ustedes: <b>${d.killsOnHim}</b> asesinatos tuyos, <b>${d.deathsToHim}</b> suyos</span></div>
-    <div class="grid g4" style="gap:8px">${cmp('KDA', d.me.k + '/' + d.me.d + '/' + d.me.a, d.them.k + '/' + d.them.d + '/' + d.them.a, null)}${cmp('Súbditos', d.me.cs, d.them.cs, d.me.cs >= d.them.cs)}${cmp('Daño', n(d.me.dmg), n(d.them.dmg), d.me.dmg >= d.them.dmg)}${cmp('Oro', n(d.me.gold), n(d.them.gold), d.me.gold >= d.them.gold)}</div>
+    <div class="grid g4" style="gap:8px">${cmp('KDA', d.me.k + '/' + d.me.d + '/' + d.me.a, d.them.k + '/' + d.them.d + '/' + d.them.a, null)}${cmp('Súbditos', d.me.cs, d.them.cs, d.me.cs - d.them.cs)}${cmp('Daño', n(d.me.dmg), n(d.them.dmg), d.me.dmg - d.them.dmg)}${cmp('Oro', n(d.me.gold), n(d.them.gold), d.me.gold - d.them.gold)}</div>
     ${tips.map(x => `<div class="small" style="margin-top:6px">• ${x}</div>`).join('')}
     ${r && r.games > 1 ? `<div class="muted small" style="margin-top:6px">Contra ${esc(o.name)} llevas ${r.wins}V ${r.games - r.wins}D en ${r.games} partidas.</div>` : ''}</div>`;
 }

@@ -78,7 +78,7 @@ async function timelineFor(gameId, hint = null) {
   // momento clave: la peor caída de oro en 3 minutos y el último cambio de quién iba ganando
   let worst = null; for (let i = 3; i < goldDiff.length; i++) { const d = goldDiff[i].diff - goldDiff[i - 3].diff; if (!worst || d < worst.d) worst = { from: i - 3, to: i, d }; }
   let best = null; for (let i = 3; i < goldDiff.length; i++) { const d = goldDiff[i].diff - goldDiff[i - 3].diff; if (!best || d > best.d) best = { from: i - 3, to: i, d }; }
-  let flip = null; for (let i = 1; i < goldDiff.length; i++) if (Math.sign(goldDiff[i].diff) !== Math.sign(goldDiff[i - 1].diff) && goldDiff[i].diff !== 0) flip = i;
+  let flip = null; for (let i = 5; i < goldDiff.length; i++) if (Math.sign(goldDiff[i].diff) !== Math.sign(goldDiff[i - 1].diff) && goldDiff[i].diff !== 0) flip = i;
   const cmp = (m) => ({ min: m, me: at(m, meP.participantId), opp: opp ? at(m, opp.participantId) : null });
   const duel = opp ? duelFrom(game, tl, meP, opp) : null;
   return { opp: opp ? lite(champByKey(opp.championId)) : null, at10: cmp(10), at15: cmp(15), goldDiff, worst: worst && worst.d < -1500 ? worst : null, best: best && best.d > 1500 ? best : null, flip, duel };

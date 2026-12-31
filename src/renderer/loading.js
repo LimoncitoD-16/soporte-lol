@@ -72,7 +72,7 @@ function calibrate({ bg, layout }) {
   const prev = L.scout; L.scout = SAMPLE(); render(); applyLayout(lay);
   const sl = (k, label, min, max, step) => `<label class="cal-row"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${lay[k]}" data-k="${k}"><b id="v_${k}">${lay[k]}</b></label>`;
   $('#calPanel').innerHTML = `<div class="cal-box"><b class="cal-t" title="Arrastra para mover">⠿ Acomodar la pantalla de carga</b>
-    <div class="cal-help">${bg ? 'De fondo está tu última pantalla de carga real. Mueve las barras hasta que cada recuadro quede sobre la parte de abajo de su tarjeta, sin tapar la cara del campeón.' : 'Aún no hay una captura de una pantalla de carga real. La app la toma sola la próxima vez que cargues una partida; entonces vuelve aquí y la verás de fondo.'}</div>
+    <div class="cal-help">${bg ? 'De fondo está tu última pantalla de carga real. Mueve las barras hasta que cada recuadro quede justo encima del nombre del aspecto, sin tapar las runas ni los hechizos.' : 'Aún no hay una captura de una pantalla de carga real. La app la toma sola la próxima vez que cargues una partida; entonces vuelve aquí y la verás de fondo.'}</div>
     ${sl('top', 'Fila de arriba', 5, 50, 0.5)}${sl('bottom', 'Fila de abajo', 50, 95, 0.5)}${sl('width', 'Ancho', 55, 98, 0.5)}${sl('gap', 'Separación', 0, 4, 0.1)}
     <div class="cal-btns"><button id="calReset">Valores originales</button><button id="calCancel">Cancelar</button><button id="calSave" class="gold">Guardar</button></div></div>`;
   // El panel se puede arrastrar desde el título para ver lo que haya detrás

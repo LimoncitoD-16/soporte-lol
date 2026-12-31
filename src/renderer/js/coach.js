@@ -27,7 +27,7 @@ function paintGoals() {
 function goalResultHtml(r) {
   if (!r) return '';
   const sm = r.summary || {};
-  return `<div class="goal-result ${r.ok ? 'ok' : 'no'}">${U.svg('target', 'width="20"')}<div style="flex:1"><b>${r.ok ? 'Objetivo cumplido' : 'Objetivo no cumplido'}:</b> ${esc(r.text)} <span class="muted">· hiciste ${esc(r.shown)}</span></div>${sm.streak ? `<span class="pill">${sm.streak} seguidas</span>` : ''}</div>`;
+  return `<div class="goal-result ${r.ok ? 'ok' : 'no'}">${U.svg('target', 'width="20"')}<div style="flex:1"><b>${r.ok ? 'Objetivo cumplido' : 'Objetivo no cumplido'}:</b> ${esc(r.text)} <span class="muted">· hiciste ${esc(r.shown)}</span></div>${sm.streak > 1 ? `<span class="pill">${sm.streak} seguidas</span>` : ''}</div>`;
 }
 function paintPool() {
   const el = $('#poolBox'); if (!el || !st.settings) return;
